@@ -68,6 +68,7 @@ fun TodayScreen(
     onSelectDate: (LocalDate) -> Unit,
     onToggleTodo: (TodoItem) -> Unit,
     onDeleteTodo: (TodoItem) -> Unit,
+    onEditTodo: (TodoItem) -> Unit = {},
     onNewTodo: () -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
@@ -105,6 +106,7 @@ fun TodayScreen(
                     twoColumn = false,
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
+                    onEditTodo = onEditTodo,
                 )
             }
 
@@ -125,6 +127,7 @@ fun TodayScreen(
                     twoColumn = false,
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
+                    onEditTodo = onEditTodo,
                 )
             }
 
@@ -138,6 +141,7 @@ fun TodayScreen(
                     twoColumn = true,
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
+                    onEditTodo = onEditTodo,
                 )
             }
 
@@ -150,6 +154,7 @@ fun TodayScreen(
                     twoColumn = false,
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
+                    onEditTodo = onEditTodo,
                 )
             }
         }
@@ -219,6 +224,7 @@ private fun TodayLists(
     twoColumn: Boolean,
     onToggleTodo: (TodoItem) -> Unit,
     onDeleteTodo: (TodoItem) -> Unit,
+    onEditTodo: (TodoItem) -> Unit,
 ) {
     if (twoColumn) {
         Row(modifier.fillMaxSize()) {
@@ -236,6 +242,7 @@ private fun TodayLists(
                             isToday = item.date == today.toString(),
                             onToggle = onToggleTodo,
                             onDelete = onDeleteTodo,
+                            onEdit = onEditTodo,
                         )
                     }
                     if (state.todos.isEmpty()) {
@@ -251,10 +258,27 @@ private fun TodayLists(
                             isToday = item.date == today.toString(),
                             onToggle = onToggleTodo,
                             onDelete = onDeleteTodo,
+                            onEdit = onEditTodo,
                         )
                     }
                     if (state.completed.isEmpty()) {
                         item { CompletedHint() }
+                    }
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        SectionTitle("待安排（无日期）", "${state.undated.size} 项")
+                    }
+                    items(state.undated, key = { it.id }) { item ->
+                        TodoCard(
+                            item = item,
+                            isToday = false,
+                            onToggle = onToggleTodo,
+                            onDelete = onDeleteTodo,
+                            onEdit = onEditTodo,
+                        )
+                    }
+                    if (state.undated.isEmpty()) {
+                        item { UndatedHint() }
                     }
                 }
             }
@@ -281,6 +305,7 @@ private fun TodayLists(
                     isToday = item.date == today.toString(),
                     onToggle = onToggleTodo,
                     onDelete = onDeleteTodo,
+                    onEdit = onEditTodo,
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -301,6 +326,25 @@ private fun TodayLists(
                         isToday = item.date == today.toString(),
                         onToggle = onToggleTodo,
                         onDelete = onDeleteTodo,
+                        onEdit = onEditTodo,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            SectionTitle("待安排（无日期）", "${state.undated.size} 项")
+            Spacer(Modifier.height(8.dp))
+            if (state.undated.isEmpty()) {
+                UndatedHint()
+                Spacer(Modifier.height(12.dp))
+            } else {
+                state.undated.forEach { item ->
+                    TodoCard(
+                        item = item,
+                        isToday = false,
+                        onToggle = onToggleTodo,
+                        onDelete = onDeleteTodo,
+                        onEdit = onEditTodo,
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -318,6 +362,16 @@ private fun TodayLists(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** F13：无日期任务的空态说明。 */
+@Composable
+private fun UndatedHint() {
+    Text(
+        text = "暂无无日期任务；导入或新建时未选日期的待办会进入这里，点卡片可补日期",
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** F5：优先级含义说明，新建页与列表使用同一套文案。 */
@@ -359,6 +413,7 @@ fun TodoCard(
     onToggle: (TodoItem) -> Unit,
     onDelete: (TodoItem) -> Unit,
     modifier: Modifier = Modifier,
+    onEdit: ((TodoItem) -> Unit)? = null,
 ) {
     val done = item.status == TodoStatus.COMPLETED
     SoftCard(modifier.fillMaxWidth().testTag("todo_card_${item.title}")) {
@@ -369,7 +424,11 @@ fun TodoCard(
                 colors = CheckboxDefaults.colors(checkedColor = Teal, uncheckedColor = MaterialTheme.colorScheme.outline),
                 modifier = Modifier.testTag("todo_check_${item.title}"),
             )
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .then(if (onEdit != null) Modifier.clickable { onEdit(item) } else Modifier)
+            ) {
                 Text(
                     text = item.title,
                     fontSize = 15.sp,

@@ -105,6 +105,7 @@ fun AppRoot() {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var calendarExpanded by rememberSaveable { mutableStateOf(widthSizeClass == WindowWidthSizeClass.Expanded) }
     var showNewTodo by remember { mutableStateOf(false) }
+    var editingTodo by remember { mutableStateOf<com.todoforce.app.data.model.TodoItem?>(null) }
     var showImport by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -233,7 +234,11 @@ fun AppRoot() {
                 },
                 onToggleTodo = todayVm::toggle,
                 onDeleteTodo = todayVm::delete,
-                onNewTodo = { showNewTodo = true },
+                onEditTodo = { item ->
+                    editingTodo = item
+                    showNewTodo = true
+                },
+                onNewTodo = { editingTodo = null; showNewTodo = true },
                 onImport = { showImport = true },
                 modifier = mod,
             )
@@ -324,10 +329,15 @@ fun AppRoot() {
     if (showNewTodo) {
         NewTodoDialog(
             defaultOffsetMinutes = userSettings.defaultReminderOffsetMinutes,
-            onDismiss = { showNewTodo = false },
+            initial = editingTodo,
+            onDismiss = {
+                showNewTodo = false
+                editingTodo = null
+            },
             onCreate = { item ->
                 scope.launch { container.todoRepository.save(item) }
                 showNewTodo = false
+                editingTodo = null
             },
         )
     }

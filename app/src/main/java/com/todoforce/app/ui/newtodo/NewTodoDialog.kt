@@ -56,19 +56,35 @@ import java.time.LocalDateTime
 @Composable
 fun NewTodoDialog(
     defaultOffsetMinutes: Int = 0,
+    initial: TodoItem? = null,
     onDismiss: () -> Unit,
     onCreate: (TodoItem) -> Unit,
 ) {
     val context = LocalContext.current
-    var title by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(TodoCategory.REMINDER) }
-    var date by remember { mutableStateOf<String?>(LocalDate.now().toString()) }
-    var time by remember { mutableStateOf<String?>(null) }
-    var offset by remember { mutableStateOf(defaultOffsetMinutes) }
-    var repeat by remember { mutableStateOf(RepeatType.NONE) }
-    var note by remember { mutableStateOf("") }
-    var priority by remember { mutableStateOf(Priority.MEDIUM) }
+    var title by remember { mutableStateOf(initial?.title.orEmpty()) }
+    var category by remember { mutableStateOf(initial?.category ?: TodoCategory.REMINDER) }
+    var date by remember {
+        mutableStateOf(if (initial != null) initial.date else LocalDate.now().toString())
+    }
+    var time by remember { mutableStateOf(initial?.time) }
+    var offset by remember { mutableStateOf(initial?.reminderOffsetMinutes ?: defaultOffsetMinutes) }
+    var repeat by remember { mutableStateOf(initial?.repeatType ?: RepeatType.NONE) }
+    var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    var priority by remember { mutableStateOf(initial?.priority ?: Priority.MEDIUM) }
     var showOffsetDialog by remember { mutableStateOf(false) }
+    val editing = initial != null
+    val buildItem: () -> TodoItem = {
+        (initial ?: TodoItem(title = "")).copy(
+            title = title.trim(),
+            category = category,
+            date = date,
+            time = time,
+            priority = priority,
+            repeatType = repeat,
+            reminderOffsetMinutes = offset,
+            note = note.takeIf { it.isNotBlank() },
+        )
+    }
 
     val categories = listOf(
         TodoCategory.REMINDER to "提醒",
@@ -89,24 +105,11 @@ fun NewTodoDialog(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text("取消", fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
-                    Text("新建事件", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (editing) "编辑事件" else "新建事件", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
-                        if (title.isNotBlank()) {
-                            onCreate(
-                                TodoItem(
-                                    title = title.trim(),
-                                    category = category,
-                                    date = date,
-                                    time = time,
-                                    priority = priority,
-                                    repeatType = repeat,
-                                    reminderOffsetMinutes = offset,
-                                    note = note.takeIf { it.isNotBlank() },
-                                )
-                            )
-                        }
-                    }) { Text("完成", fontSize = 13.sp, color = Teal) }
+                        if (title.isNotBlank()) onCreate(buildItem())
+                    }) { Text(if (editing) "保存" else "完成", fontSize = 13.sp, color = Teal) }
                 }
                 Spacer(Modifier.height(6.dp))
 
@@ -127,7 +130,10 @@ fun NewTodoDialog(
                 )
                 Spacer(Modifier.height(10.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     DateTimeChip(
                         text = date ?: "选择日期",
                         onClick = {
@@ -159,6 +165,8 @@ fun NewTodoDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     DateTimeChip(text = "清除时间", onClick = { time = null })
+                    Spacer(Modifier.width(8.dp))
+                    DateTimeChip(text = "清除日期", onClick = { date = null })
                 }
                 Spacer(Modifier.height(12.dp))
 
@@ -217,27 +225,14 @@ fun NewTodoDialog(
 
                 Button(
                     onClick = {
-                        if (title.isNotBlank()) {
-                            onCreate(
-                                TodoItem(
-                                    title = title.trim(),
-                                    category = category,
-                                    date = date,
-                                    time = time,
-                                    priority = priority,
-                                    repeatType = repeat,
-                                    reminderOffsetMinutes = offset,
-                                    note = note.takeIf { it.isNotBlank() },
-                                )
-                            )
-                        }
+                        if (title.isNotBlank()) onCreate(buildItem())
                     },
                     enabled = title.isNotBlank(),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal),
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("new_todo_confirm"),
                 ) {
-                    Text("完成", fontSize = 14.sp)
+                    Text(if (editing) "保存" else "完成", fontSize = 14.sp)
                 }
             }
         }

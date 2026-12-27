@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.data.model.TodoStatus
 import com.todoforce.app.ui.theme.TodoForceTheme
 import com.todoforce.app.ui.today.CountdownItem
 import com.todoforce.app.ui.today.TodayScreen
@@ -90,5 +91,41 @@ class TodayScreenTest {
         rule.onNodeWithText("展开日历").assertExists()
         rule.onNodeWithTag("today_header").assertExists()
         rule.onNodeWithText("交物理作业").assertExists()
+    }
+
+    @Test
+    fun completedAndUndatedGroupsAreVisible() {
+        val undated = TodoItem(title = "整理书桌", date = null, time = null)
+        rule.setContent {
+            TodoForceTheme {
+                TodayScreen(
+                    state = state().copy(
+                        todos = emptyList(),
+                        completed = listOf(
+                            TodoItem(
+                                title = "背单词",
+                                date = "2026-12-26",
+                                status = TodoStatus.COMPLETED,
+                                completedAt = 1_790_000_000_000L,
+                            )
+                        ),
+                        undated = listOf(undated),
+                    ),
+                    isPad = false,
+                    calendarExpanded = false,
+                    today = day,
+                    onToggleCalendar = {},
+                    onSelectDate = {},
+                    onToggleTodo = {},
+                    onDeleteTodo = {},
+                    onEditTodo = {},
+                    onNewTodo = {},
+                    onImport = {},
+                )
+            }
+        }
+        rule.onNodeWithText("今日完成 1 项").assertExists()
+        rule.onNodeWithText("待安排（无日期）").assertExists()
+        rule.onNodeWithText("整理书桌").assertExists()
     }
 }
