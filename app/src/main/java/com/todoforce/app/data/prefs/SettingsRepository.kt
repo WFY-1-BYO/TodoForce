@@ -1,0 +1,70 @@
+package com.todoforce.app.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** 本地偏好（DataStore），不做账号、不上传。 */
+data class UserSettings(
+    val defaultReminderOffsetMinutes: Int = 0,
+    val looseImportMode: Boolean = false,
+    val focusDefaultMinutes: Int = 25,
+    val vibrateOnRing: Boolean = true,
+    val rampVolume: Boolean = true,
+    val onboardingDone: Boolean = false,
+)
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val OFFSET = intPreferencesKey("default_offset_minutes")
+        val LOOSE = booleanPreferencesKey("loose_import_mode")
+        val FOCUS_MINUTES = intPreferencesKey("focus_default_minutes")
+        val VIBRATE = booleanPreferencesKey("vibrate_on_ring")
+        val RAMP = booleanPreferencesKey("ramp_volume")
+        val ONBOARDED = booleanPreferencesKey("onboarding_done")
+    }
+
+    val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
+        UserSettings(
+            defaultReminderOffsetMinutes = prefs[Keys.OFFSET] ?: 0,
+            looseImportMode = prefs[Keys.LOOSE] ?: false,
+            focusDefaultMinutes = prefs[Keys.FOCUS_MINUTES] ?: 25,
+            vibrateOnRing = prefs[Keys.VIBRATE] ?: true,
+            rampVolume = prefs[Keys.RAMP] ?: true,
+            onboardingDone = prefs[Keys.ONBOARDED] ?: false,
+        )
+    }
+
+    suspend fun setDefaultOffset(minutes: Int) {
+        context.settingsDataStore.edit { it[Keys.OFFSET] = minutes }
+    }
+
+    suspend fun setLooseImportMode(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.LOOSE] = enabled }
+    }
+
+    suspend fun setFocusDefaultMinutes(minutes: Int) {
+        context.settingsDataStore.edit { it[Keys.FOCUS_MINUTES] = minutes }
+    }
+
+    suspend fun setVibrate(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.VIBRATE] = enabled }
+    }
+
+    suspend fun setRampVolume(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.RAMP] = enabled }
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.settingsDataStore.edit { it[Keys.ONBOARDED] = done }
+    }
+}

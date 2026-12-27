@@ -1,0 +1,177 @@
+package com.todoforce.app.ui.settings
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.todoforce.app.alarm.ReminderSession
+import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.data.repository.TodoRepository
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class ReliabilityItem(
+    val key: String,
+    val title: String,
+    val description: String,
+    val granted: Boolean,
+    val actionLabel: String = "去设置",
+)
+
+data class SettingsUiState(
+    val items: List<ReliabilityItem> = emptyList(),
+    val allReady: Boolean = false,
+    val readyCount: Int = 0,
+    val total: Int = 7,
+    val foregroundServiceRunning: Boolean = false,
+    val testScheduledAt: String? = null,
+)
+
+/** 设置/可靠性页（T7/T8）：逐项权限状态 + vivo 保活引导 + 5分钟测试提醒。 */
+class SettingsViewModel(
+    private val context: Context,
+    private val repo: TodoRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(SettingsUiState())
+    val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        val items = buildItems()
+        _state.value = _state.value.copy(
+            items = items,
+            readyCount = items.count { it.granted },
+            allReady = items.all { it.granted },
+            total = items.size,
+            foregroundServiceRunning = ReminderSession.active.value,
+        )
+    }
+
+    private fun buildItems(): List<ReliabilityItem> {
+        val notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val exact = exactAlarmAllowed()
+        val fullScreen = fullScreenIntentAllowed()
+        val overlay = Settings.canDrawOverlays(context)
+        val battery = batteryIgnored()
+        val autoStart = false // 系统无标准 API，需厂商引导
+        val fgs = ReminderSession.active.value
+        return listOf(
+            ReliabilityItem(
+                key = "notification",
+                title = "通知权限",
+                description = if (notifications) "已开启，可展示强提醒通知" else "未开启，强提醒无法展示",
+                granted = notifications,
+            ),
+            ReliabilityItem(
+                key = "exact_alarm",
+                title = "精确闹钟",
+                description = if (exact) "已允许，可分钟级准时唤醒" else "未允许，可能延迟提醒",
+                granted = exact,
+            ),
+            ReliabilityItem(
+                key = "fullscreen",
+                title = "全屏通知 / 悬浮窗",
+                description = if (fullScreen) "已允许全屏弹出" else "锁屏/息屏可能无法直接全屏",
+                granted = fullScreen,
+            ),
+            ReliabilityItem(
+                key = "overlay",
+                title = "后台弹出界面",
+                description = if (overlay) "已允许应用悬浮窗" else "建议开启，提升全屏拉起成功率",
+                granted = overlay,
+            ),
+            ReliabilityItem(
+                key = "battery",
+                title = "电池优化白名单",
+                description = if (battery) "已忽略电池优化" else "未加入白名单，后台可能被限制",
+                granted = battery,
+            ),
+            ReliabilityItem(
+                key = "autostart",
+                title = "自启动 / 关联启动",
+                description = "vivo 需在应用管理手动允许（系统无 API）",
+                granted = autoStart,
+                actionLabel = "查看引导",
+            ),
+            ReliabilityItem(
+                key = "fgs",
+                title = "前台服务状态",
+                description = if (fgs) "响铃前台服务运行中" else "当前无响铃服务（正常）",
+                granted = true,
+                actionLabel = "刷新",
+            ),
+        )
+    }
+
+    fun exactAlarmAllowed(): Boolean {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) manager.canScheduleExactAlarms() else true
+    }
+
+    fun fullScreenIntentAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return nm.canUseFullScreenIntent()
+    }
+
+    fun batteryIgnored(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /** 5 分钟后测试提醒：真实落库 + 真实闹钟，走完整强提醒链路。 */
+    fun scheduleTestReminder() {
+        viewModelScope.launch {
+            val target = LocalDateTime.now().plusMinutes(5)
+            val item = TodoItem(
+                title = "测试提醒（5分钟后）",
+                date = target.format(DateTimeFormatter.ISO_LOCAL_DATE),
+                time = target.format(DateTimeFormatter.ofPattern("HH:mm")),
+                note = "用于验证全屏、响铃与震动",
+            )
+            repo.save(item)
+            _state.value = _state.value.copy(
+                testScheduledAt = target.format(DateTimeFormatter.ofPattern("HH:mm")),
+            )
+        }
+    }
+
+    fun settingsIntent(key: String): Intent? = when (key) {
+        "notification" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        "exact_alarm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+        } else null
+        "fullscreen" -> Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        "autostart" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        else -> null
+    }
+}

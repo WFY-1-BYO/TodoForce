@@ -1,0 +1,74 @@
+package com.todoforce.app.alarm
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.todoforce.app.MainActivity
+import com.todoforce.app.data.model.ReminderAlarm
+import com.todoforce.app.domain.alarm.AlarmGateway
+
+/**
+ * AlarmManager.setAlarmClock() 实现：系统级精确闹钟，Doze 下仍能准时（vivo/Android10 保活第一层）。
+ * 若精确闹钟权限被收回，则退化为 setAndAllowWhileIdle，保证仍有提醒。
+ */
+class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
+
+    private val alarmManager: AlarmManager =
+        context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    override fun set(alarm: ReminderAlarm, title: String) {
+        val showIntent = PendingIntent.getActivity(
+            context,
+            showRequestCode(alarm),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_TODO_ID, alarm.todoId)
+            },
+            pendingFlags(),
+        )
+        val clockInfo = AlarmManager.AlarmClockInfo(alarm.triggerAt, showIntent)
+        val fireIntent = firePendingIntent(alarm, title)
+        try {
+            if (canScheduleExact()) {
+                alarmManager.setAlarmClock(clockInfo, fireIntent)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+            }
+        } catch (e: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+        }
+    }
+
+    override fun cancel(alarm: ReminderAlarm) {
+        alarmManager.cancel(firePendingIntent(alarm, ""))
+    }
+
+    fun canScheduleExact(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) alarmManager.canScheduleExactAlarms() else true
+
+    private fun firePendingIntent(alarm: ReminderAlarm, title: String): PendingIntent {
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = AlarmReceiver.ACTION_FIRE
+            putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarm.id)
+            putExtra(AlarmReceiver.EXTRA_TODO_ID, alarm.todoId)
+            putExtra(AlarmReceiver.EXTRA_TITLE, title)
+            putExtra(AlarmReceiver.EXTRA_KIND, alarm.kind.name)
+        }
+        return PendingIntent.getBroadcast(context, fireRequestCode(alarm), intent, pendingFlags())
+    }
+
+    private fun fireRequestCode(alarm: ReminderAlarm): Int =
+        (alarm.id.hashCode() and 0x7FFFFFFF)
+
+    private fun showRequestCode(alarm: ReminderAlarm): Int =
+        (alarm.id.hashCode() xor 0x5F5F5F) and 0x7FFFFFFF
+
+    private fun pendingFlags(): Int =
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    companion object {
+        const val EXTRA_TODO_ID = "extra_todo_id"
+    }
+}

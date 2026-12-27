@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TodoForce" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F7F5F1</item>
+        <item name="android:statusBarColor">#F7F5F1</item>
+        <item name="android:navigationBarColor">#F7F5F1</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- 强提醒/倒计时：纯黑全屏 -->
+    <style name="Theme.TodoForce.Reminder" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
+</resources>

@@ -1,0 +1,79 @@
+package com.todoforce.app.alarm
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.todoforce.app.TodoForceApp
+import com.todoforce.app.data.model.AckAction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** 闹钟到点广播：记录 FIRED 并拉起前台响铃服务。 */
+class AlarmReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_FIRE) return
+        val todoId = intent.getStringExtra(EXTRA_TODO_ID).orEmpty()
+        val alarmId = intent.getStringExtra(EXTRA_ALARM_ID).orEmpty()
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "待办提醒" }
+        val pending = goAsync()
+        val app = context.applicationContext as TodoForceApp
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                if (alarmId.isNotBlank()) {
+                    app.container.coordinator.onFired(alarmId)
+                }
+                val todo = app.container.todoRepository.getById(todoId)
+                val timeText = todo?.time ?: ""
+                ReminderService.start(context, todoId, todo?.title ?: title, timeText)
+            } catch (e: Exception) {
+                Log.e("AlarmReceiver", "handle fire failed", e)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_FIRE = "com.todoforce.app.action.ALARM_FIRE"
+        const val EXTRA_ALARM_ID = "extra_alarm_id"
+        const val EXTRA_TODO_ID = "extra_todo_id"
+        const val EXTRA_TITLE = "extra_title"
+        const val EXTRA_KIND = "extra_kind"
+    }
+}
+
+/** 通知按钮/全屏页按钮的“完成 / 稍后”广播。 */
+class ReminderActionReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_ACK) return
+        val todoId = intent.getStringExtra(EXTRA_TODO_ID).orEmpty()
+        val actionName = intent.getStringExtra(EXTRA_ACTION).orEmpty()
+        val action = runCatching { AckAction.valueOf(actionName) }.getOrNull() ?: return
+        val pending = goAsync()
+        val app = context.applicationContext as TodoForceApp
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                if (todoId.isNotBlank()) {
+                    app.container.coordinator.acknowledge(todoId, action)
+                }
+            } catch (e: Exception) {
+                Log.e("ReminderAction", "ack failed", e)
+            } finally {
+                ReminderService.stop(context)
+                ReminderNotifier.cancel(context)
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_ACK = "com.todoforce.app.action.ACK"
+        const val EXTRA_TODO_ID = "extra_todo_id"
+        const val EXTRA_ACTION = "extra_action"
+    }
+}

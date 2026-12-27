@@ -1,0 +1,410 @@
+package com.todoforce.app.ui.today
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.todoforce.app.data.model.Priority
+import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.data.model.TodoStatus
+import com.todoforce.app.ui.components.MonthCalendar
+import com.todoforce.app.ui.components.SoftCard
+import com.todoforce.app.ui.components.WeekStrip
+import com.todoforce.app.ui.theme.Coral
+import com.todoforce.app.ui.theme.Teal
+import com.todoforce.app.util.DateFormats
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * 今日页（方案B）：
+ * Pad 展开 = 左月历 + 右上今日待办 + 右下倒数日；
+ * Pad 折叠 = 周条胶囊 + 满宽双列；
+ * 手机默认折叠 = 日期大标题 + 周条 + 待办卡片流 + 倒数日。
+ */
+@Composable
+fun TodayScreen(
+    state: TodayUiState,
+    isPad: Boolean,
+    calendarExpanded: Boolean,
+    today: LocalDate,
+    onToggleCalendar: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    onToggleTodo: (TodoItem) -> Unit,
+    onDeleteTodo: (TodoItem) -> Unit,
+    onNewTodo: () -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val weekStart = state.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    Column(modifier.fillMaxSize().padding(horizontal = if (isPad) 28.dp else 16.dp)) {
+        TodayTopBar(
+            date = state.date,
+            today = today,
+            isPad = isPad,
+            expanded = calendarExpanded,
+            onToggleCalendar = onToggleCalendar,
+            onNewTodo = onNewTodo,
+            onImport = onImport,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        when {
+            calendarExpanded && isPad -> Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(0.42f).verticalScroll(rememberScrollState())) {
+                    MonthCalendar(
+                        month = YearMonth.from(state.date),
+                        selectedDate = state.date,
+                        today = today,
+                        label = DateFormats.monthTitle(state.date),
+                        onSelect = onSelectDate,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.width(24.dp))
+                TodayLists(
+                    state = state,
+                    today = today,
+                    modifier = Modifier.weight(0.58f),
+                    twoColumn = false,
+                    onToggleTodo = onToggleTodo,
+                    onDeleteTodo = onDeleteTodo,
+                )
+            }
+
+            calendarExpanded -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                SoftCard(Modifier.fillMaxWidth()) {
+                    MonthCalendar(
+                        month = YearMonth.from(state.date),
+                        selectedDate = state.date,
+                        today = today,
+                        label = DateFormats.monthTitle(state.date),
+                        onSelect = onSelectDate,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                TodayLists(
+                    state = state,
+                    today = today,
+                    twoColumn = false,
+                    onToggleTodo = onToggleTodo,
+                    onDeleteTodo = onDeleteTodo,
+                )
+            }
+
+            isPad -> Column(Modifier.fillMaxSize()) {
+                WeekStrip(weekStart = weekStart, today = today, selectedDate = state.date, onSelect = onSelectDate)
+                Spacer(Modifier.height(14.dp))
+                TodayLists(
+                    state = state,
+                    today = today,
+                    modifier = Modifier.weight(1f),
+                    twoColumn = true,
+                    onToggleTodo = onToggleTodo,
+                    onDeleteTodo = onDeleteTodo,
+                )
+            }
+
+            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                WeekStrip(weekStart = weekStart, today = today, selectedDate = state.date, onSelect = onSelectDate)
+                Spacer(Modifier.height(14.dp))
+                TodayLists(
+                    state = state,
+                    today = today,
+                    twoColumn = false,
+                    onToggleTodo = onToggleTodo,
+                    onDeleteTodo = onDeleteTodo,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayTopBar(
+    date: LocalDate,
+    today: LocalDate,
+    isPad: Boolean,
+    expanded: Boolean,
+    onToggleCalendar: () -> Unit,
+    onNewTodo: () -> Unit,
+    onImport: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = DateFormats.todayHeader(date, today),
+                fontSize = if (isPad) 26.sp else 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag("today_header"),
+            )
+            Text(
+                text = if (isPad) "规划今天，专注当下" else "轻触日期查看当日待办",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onToggleCalendar, modifier = Modifier.testTag("toggle_calendar")) {
+            Text(if (expanded) "收起日历" else "展开日历", color = Teal, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(4.dp))
+        PillAction(text = "新建", icon = true, onClick = onNewTodo)
+        Spacer(Modifier.width(8.dp))
+        PillAction(text = "导入", icon = false, onClick = onImport)
+    }
+}
+
+@Composable
+private fun PillAction(text: String, icon: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .background(Teal, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(2.dp))
+        }
+        Text(text, color = Color.White, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun TodayLists(
+    state: TodayUiState,
+    today: LocalDate,
+    modifier: Modifier = Modifier,
+    twoColumn: Boolean,
+    onToggleTodo: (TodoItem) -> Unit,
+    onDeleteTodo: (TodoItem) -> Unit,
+) {
+    if (twoColumn) {
+        Row(modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f)) {
+                SectionTitle("今日待办", "${state.pendingCount} 项")
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(state.todos, key = { it.id }) { item ->
+                        TodoCard(
+                            item = item,
+                            isToday = item.date == today.toString(),
+                            onToggle = onToggleTodo,
+                            onDelete = onDeleteTodo,
+                        )
+                    }
+                    if (state.todos.isEmpty()) {
+                        item { EmptyHint("今天还没有待办，点右上角新建或导入") }
+                    }
+                }
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                SectionTitle("倒数日", "升序")
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(state.countdowns, key = { it.item.id }) { CountdownCard(it) }
+                    if (state.countdowns.isEmpty()) {
+                        item { EmptyHint("新建“倒数日/生日/纪念日”后会显示在这里") }
+                    }
+                }
+            }
+        }
+    } else {
+        Column(modifier) {
+            SectionTitle("今日待办", "${state.pendingCount} 项 / 已完成 ${state.completedCount}")
+            Spacer(Modifier.height(8.dp))
+            state.todos.forEach { item ->
+                TodoCard(
+                    item = item,
+                    isToday = item.date == today.toString(),
+                    onToggle = onToggleTodo,
+                    onDelete = onDeleteTodo,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            if (state.todos.isEmpty()) {
+                EmptyHint("今天还没有待办，点右上角新建或导入")
+                Spacer(Modifier.height(16.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            SectionTitle("倒数日", "按剩余天数升序")
+            Spacer(Modifier.height(8.dp))
+            state.countdowns.forEach { item ->
+                CountdownCard(item)
+                Spacer(Modifier.height(10.dp))
+            }
+            if (state.countdowns.isEmpty()) {
+                EmptyHint("新建“倒数日/生日/纪念日”后会显示在这里")
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.width(8.dp))
+        Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun TodoCard(
+    item: TodoItem,
+    isToday: Boolean,
+    onToggle: (TodoItem) -> Unit,
+    onDelete: (TodoItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val done = item.status == TodoStatus.COMPLETED
+    SoftCard(modifier.fillMaxWidth().testTag("todo_card_${item.title}")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = done,
+                onCheckedChange = { onToggle(item) },
+                colors = CheckboxDefaults.colors(checkedColor = Teal, uncheckedColor = MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("todo_check_${item.title}"),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    fontSize = 15.sp,
+                    color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (done) TextDecoration.LineThrough else null,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val timeLabel = when {
+                        item.snoozeUntil != null && item.status == TodoStatus.SNOOZED -> "稍后提醒"
+                        item.time.isNullOrBlank() -> "全天"
+                        else -> item.time
+                    }
+                    Text(timeLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    PriorityTag(item.priority)
+                    if (item.status == TodoStatus.MISSED) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("错过补响", fontSize = 10.sp, color = Coral)
+                    }
+                    if (item.repeatType != com.todoforce.app.data.model.RepeatType.NONE) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("重复", fontSize = 10.sp, color = Teal)
+                    }
+                }
+            }
+            IconButton(onClick = { onDelete(item) }) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "删除",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriorityTag(priority: Priority) {
+    val (text, color) = when (priority) {
+        Priority.HIGH -> "高" to Coral
+        Priority.MEDIUM -> "中" to Teal
+        Priority.LOW -> "低" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+    ) {
+        Text(text, fontSize = 10.sp, color = color)
+    }
+}
+
+@Composable
+fun CountdownCard(item: CountdownItem) {
+    SoftCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(34.dp).background(Teal.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (item.item.category) {
+                        com.todoforce.app.data.model.TodoCategory.BIRTHDAY -> "生"
+                        com.todoforce.app.data.model.TodoCategory.ANNIVERSARY -> "念"
+                        else -> "倒"
+                    },
+                    fontSize = 13.sp,
+                    color = Teal,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.item.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(item.item.date ?: "", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                text = DateFormats.countdownLabel(item.days),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if ((item.days ?: 0) <= 7) Coral else Teal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyHint(text: String) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(14.dp),
+    )
+}

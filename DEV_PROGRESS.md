@@ -1,0 +1,278 @@
+# TodoForce DEV_PROGRESS
+
+> 待办 + 强提醒 Android Demo（方案B UI）
+> Kotlin 2.0.21 · Jetpack Compose(Material3) · MVVM + Repository · Room · DataStore · Coroutines/Flow
+> minSdk 29（Android 10，覆盖 vivo S7） · targetSdk 34 · 包名 `com.todoforce.app`
+> 设备适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏） / vivo S7（强提醒端，后台保活重点）
+
+---
+
+## 1. 任务队列状态总览
+
+| 任务 | 内容 | 状态 | 主要验证 |
+| --- | --- | --- | --- |
+| T1 | 工程骨架（Gradle / Compose / Room / DataStore / WindowSizeClass） | ✅ 完成 | `assembleDebug` 通过，产出 APK |
+| T2 | 数据层（TodoItem / ReminderAlarm / FocusSession / RepeatRule + DAO + Repository + SyncAdapter 占位） | ✅ 完成 | `TodoRepositoryTest` 14 项通过 |
+| T3 | 强提醒核心（提前N分+到点双闹钟 / 全屏 / 循环渐强 / 持续震动 / 显式停止 / FGS） | ✅ 完成 | `ReminderPlannerTest` 14 + `ReminderScreenTest` 2 + 状态流转单测 |
+| T4 | 重启/杀进程补响（BOOT_COMPLETED 重排 + 过期 PENDING 补弹并标记“错过补响”） | ✅ 完成 | `rescheduleAll` / `scanMissed` 单测 + 真机 adb 步骤 |
+| T5 | 导入（SAF / 粘贴 / 规范 v1 / 宽松模式 / 草稿核对 / 批量入库注册提醒） | ✅ 完成 | `TodoImportParserTest` 13 + `ImportViewModelTest` 5 |
+| T6 | 沉浸倒计时（纯黑全屏 / 控制条 / 归零复用强提醒） | ✅ 完成 | `FocusTimerTest` 8 |
+| T7 | UI 方案B（今日两态 / 日历 / 导入 / 新建模态 / 强提醒全屏 / 设置可靠性页） | ✅ 完成 | `TodayScreenTest` 2 + 手工核对清单 |
+| T8 | 权限与保活配置（Manifest 全量权限 + vivo 白名单引导） | ✅ 完成 | `AndroidManifest.xml` + 设置页引导 |
+| T9 | 回归与验收（全量测试 + 本文档 + 手工清单 + 运行说明） | ✅ 完成 | 58/58 单测通过 |
+
+最终结果：**58 个单元/UI 测试全部通过，`assembleDebug` 产出可安装 APK**。
+
+---
+
+## 2. 环境与限制
+
+- 构建环境：JDK 17、Gradle 8.14.9（wrapper）、Android SDK 34 / build-tools 34.0.0、AGP 8.7.3、KSP 2.0.21-1.0.28
+- 本机**无 Android 设备/模拟器**，`connectedDebugAndroidTest` 无法执行；因此：
+  - 逻辑（解析器、调度计算、状态机、倒计时、数据层）用 JVM 单测覆盖；
+  - 页面渲染与交互用 **Robolectric + Compose UI Test** 覆盖（今日页两态、强提醒页按钮）；
+  - 锁屏亮屏、循环铃声、震动、重启补响、厂商白名单等**硬件行为写入第 6 节手工验收清单**。
+- 沙箱内 Robolectric 无法直连 Maven 下载 `android-all`，构建脚本支持离线模式：
+  ```bash
+  export ROBOLECTRIC_DEPS_DIR=/path/to/robolectric-deps   # 内含 android-all-instrumented-14-robolectric-10818077-i6.jar
+  ```
+  未设置该环境变量时行为与常规工程一致（自动下载）。
+
+---
+
+## 3. 测试与构建命令
+
+```bash
+# 全量单元测试（含 Robolectric Compose UI 测试）
+./gradlew testDebugUnitTest
+
+# 编译并打包 Debug APK
+./gradlew assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+
+# 安装到设备
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# 若环境有模拟器/真机，可跑仪器测试（本项目未强制依赖）
+./gradlew connectedDebugAndroidTest
+```
+
+测试文件与用例数：
+
+| 测试类 | 用例数 | 覆盖点 |
+| --- | --- | --- |
+| `domain/alarm/ReminderPlannerTest` | 14 | 日期/时间解析、提前 0/5/15/30/60 分钟、全天不排闹钟、过期不注册、稍后时间、每日/每周/每月下次实例、月末夹取、结束日期、倒数天数、重复规则编解码 |
+| `data/TodoRepositoryTest` | 14 | Room CRUD、CRUD 联动闹钟、勾选完成取消闹钟、完成/稍后5分/稍后1小时/紧急退出状态流转、错过扫描、重启重排、删除清理、重复任务生成下周期、倒数日排序、专注会话落库 |
+| `domain/importfile/TodoImportParserTest` | 13 | 规范 v1 正常文件、空字段默认、非法值回退+行内报错、缺任务名标红、超 6 列并入备注、列不足补空、无表头宽松解析、宽松模式整行任务名、关键词识别、注释/空行/分隔行跳过、CRLF+BOM+全角竖线、单数字小时、空输入 |
+| `domain/focus/FocusTimerTest` | 8 | 初始态、运行才递减、归零只触发一次、重置预设、中止、开始/暂停切换、进度、预设列表 |
+| `ui/importscreen/ImportViewModelTest` | 5 | 加载文件生成草稿、非法行标记、勾选/取消、行内编辑转合法、宽松模式重解析、批量入库仅合法勾选项且注册闹钟 |
+| `ui/ReminderScreenTest` | 2 | 强提醒页渲染、三个显式按钮触发对应动作（无关闭 X） |
+| `ui/TodayScreenTest` | 2 | Pad 展开（月历+双列）与手机折叠（周条+卡片流）渲染 |
+| **合计** | **58** | 全部通过（0 skipped / 0 failed） |
+
+---
+
+## 4. 各任务实现记录
+
+### T1 工程骨架
+
+- 改动文件：`settings.gradle.kts`、`build.gradle.kts`、`gradle/libs.versions.toml`、`gradle.properties`、`app/build.gradle.kts`、`app/src/main/AndroidManifest.xml`、`res/values/*`、`MainActivity.kt`、`TodoForceApp.kt`、`ui/theme/*`
+- 关键点：Version Catalog 统一版本；Compose BOM；Room + KSP；DataStore；`material3-window-size-class`
+- 测试：`./gradlew assembleDebug` → BUILD SUCCESSFUL（`app-debug.apk`）
+- 遗留手工项：无
+
+### T2 数据层
+
+- 改动文件：`data/model/Models.kt`、`data/local/Daos.kt`、`data/local/AppDatabase.kt`、`data/repository/TodoRepository.kt`、`data/repository/ReminderCoordinator.kt`、`data/repository/FocusRepository.kt`、`data/prefs/SettingsRepository.kt`、`data/remote/SyncAdapter.kt`、`di/AppContainer.kt`、`domain/time/AppClock.kt`
+- 模型：`TodoItem`（UUID/分类/日期/时间/优先级/重复/提前分钟/备注/状态/来源/时间戳/稍后时间/错过标记）、`ReminderAlarm`（LEAD|EXACT、SCHEDULED|FIRED|ACKNOWLEDGED|SNOOZED|MISSED、ackAction）、`FocusSession`、`RepeatRule`（编码为 `interval/days/dayOfMonth/endDate` 字符串）
+- 架构：MVVM + Repository，`ReminderCoordinator` 统一"待办 → 闹钟记录 → 系统闹钟"与响铃后状态流转；`AlarmGateway`、`AppClock` 可注入，便于单测
+- SyncAdapter 空实现：`NoopSyncAdapter`（预留 pull/push）
+- 测试：`TodoRepositoryTest` 14 项通过
+
+### T3 强提醒核心
+
+- 改动文件：`alarm/AndroidAlarmGateway.kt`、`alarm/ReminderService.kt`、`alarm/ReminderNotifier.kt`、`alarm/AlarmReceiver.kt`、`alarm/ReminderActivity.kt`、`ui/reminder/ReminderScreen.kt`、`domain/alarm/ReminderPlanner.kt`、`domain/alarm/AlarmGateway.kt`、`res/values/themes.xml`（Reminder 纯黑主题）
+- 实现：
+  - `AlarmManager.setAlarmClock()` 注册提前 N 分钟（默认 0，可选 5/15/30/60）与到点双闹钟；精确闹钟权限被收回时退化为 `setAndAllowWhileIdle`
+  - 到点：`AlarmReceiver` → 记录 FIRED → 启动 `ReminderService` 前台服务（`mediaPlayback`）+ 常驻高优通知（`CATEGORY_ALARM` + `fullScreenIntent`）+ 直接拉起 `ReminderActivity`
+  - 全屏页：`setShowWhenLocked` / `setTurnScreenOn`（API 27+），Android 10 走 `FLAG_SHOW_WHEN_LOCKED|FLAG_TURN_SCREEN_ON|FLAG_DISMISS_KEYGUARD` 兼容分支；`FULL_WAKE_LOCK(ACQUIRE_CAUSES_WAKEUP)`；隐藏系统栏；`FLAG_KEEP_SCREEN_ON`；`BackHandler` 消费返回键
+  - 声音：`MediaPlayer` + `USAGE_ALARM` 循环播放系统闹铃，音量每 1.2s 递增（0.25→1.0）渐强；无闹铃资源时回退 `ToneGenerator`；`AudioManager` 申请 `USAGE_ALARM` 焦点
+  - 震动：`VibrationEffect.createWaveform([0,700,300], 0)` 循环
+  - 无自动关闭：服务/通知/Activity 均无超时与 X 按钮；只有"完成 / 稍后5分钟 / 稍后1小时 / 紧急退出（长按3秒或双指下滑）"才停止
+  - 紧急退出：长按 3 秒（带进度条）或双指下滑 220dp，触发后停止响铃并记录（状态 MISSED、非补响标记）
+- 测试：`ReminderPlannerTest`（14）+ `ReminderScreenTest`（2）+ 状态流转单测
+- 遗留手工项：见第 6 节 T3 清单（真机铃声/震动/亮屏）
+
+### T4 重启 / 杀进程补响
+
+- 改动文件：`alarm/BootReceiver.kt`、`alarm/MissedRecallGate.kt`、`TodoForceApp.kt`、`ReminderCoordinator`（`rescheduleAll` / `scanMissed`）
+- 实现：
+  - `BootReceiver` 监听 `BOOT_COMPLETED` / `QUICKBOOT_POWERON` / `TIME_SET` / `TIMEZONE_CHANGED` / `MY_PACKAGE_REPLACED`：`rescheduleAll()` 重排未来闹钟 + `scanMissed()` 扫描过期 PENDING
+  - 过期项 → 状态 `MISSED`、`missedRecall=true`，并立刻补弹全屏循环响铃（界面显示"错过补响"徽标）
+  - 冷启动：`TodoForceApp.onCreate` → `MissedRecallGate.scanOnAppStart`
+  - 稍后提醒（SNOOZED + `snoozeUntil`）在重排时恢复
+- adb 模拟与验收：
+
+```bash
+# 1) 模拟开机：应重排未来闹钟，并对过期项补响
+adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n com.todoforce.app/.alarm.BootReceiver
+
+# 2) 模拟时间变更
+adb shell am broadcast -a android.intent.action.TIME_SET -n com.todoforce.app/.alarm.BootReceiver
+
+# 3) 强杀进程后冷启动补响
+adb shell am force-stop com.todoforce.app
+adb shell monkey -p com.todoforce.app -c android.intent.category.LAUNCHER 1
+
+# 4) 查看系统闹钟是否登记（应出现 setAlarmClock 记录）
+adb shell dumpsys alarm | grep -i -A3 todoforce
+```
+- 判定：锁屏状态下 ≤5s 亮屏全屏并响铃；界面含"错过补响"；点击"完成/稍后"后不再补响
+- 测试：`rescheduleAll` / `scanMissed` / 状态流转单测通过
+
+### T5 导入模块
+
+- 改动文件：`domain/importfile/TodoImportParser.kt`、`ui/importscreen/ImportScreen.kt`、`ui/importscreen/ImportViewModel.kt`
+- 实现：
+  - SAF `ActivityResultContracts.OpenDocument()` 读取 `.todo/.txt/.md`，UTF-8，免存储权限；粘贴文本对话框
+  - 严格规范 v1：跳过 `#` 注释 / 表头 / 分隔行；`|` 分列，不足补空，超 6 列并入备注；非法日期/时间/优先级/重复回退默认并在行内提示；任务名必填，为空行标红且 `selected=false` 不阻塞其它行
+  - 宽松模式：整行作任务名，正则提取 `YYYY-MM-DD` / `HH:MM`，失败置全天；无表头时自动切换宽松模式并给出提示
+  - 草稿核对表：勾选 / 任务 / 日期 / 时间 / 优先级 / 重复 / 备注，支持行内编辑（文本列直接改、优先级与重复点击循环切换）、非法行标红
+  - 批量入库：仅勾选且合法的行入库，逐条注册提醒
+- Pad 双栏 / 手机上下堆叠
+- 测试：`TodoImportParserTest`（13）+ `ImportViewModelTest`（5）
+
+### T6 沉浸倒计时
+
+- 改动文件：`domain/focus/FocusTimer.kt`、`ui/focus/FocusViewModel.kt`、`ui/focus/FocusScreen.kt`
+- 实现：
+  - 纯黑全屏、超大等宽数字 + 任务名 + "轻触屏幕呼出控制" + 右上"常亮"
+  - 隐藏系统栏（`WindowInsetsControllerCompat`）、`FLAG_KEEP_SCREEN_ON`，退出页面自动恢复
+  - 半透明底部控制条：5/10/15/25/30/60（默认 25 高亮）+ 自定义 + 开始/暂停 + 退出（二次确认）；轻触空白隐藏
+  - 归零 → `FocusViewModel.finishedEvent` → `ReminderService.start`，完全复用 T3 强提醒链路
+  - 状态机：RUNNING/PAUSED/FINISHED/ABORTED，仅在 RUNNING 递减，归零只触发一次
+- 测试：`FocusTimerTest`（8）
+- 遗留手工项：真机常亮与系统栏隐藏效果
+
+### T7 UI 方案B
+
+- 改动文件：`ui/AppRoot.kt`、`ui/theme/Color.kt`、`ui/theme/Theme.kt`、`ui/components/Calendar.kt`、`ui/today/TodayScreen.kt`、`ui/today/TodayViewModel.kt`、`ui/calendar/CalendarScreen.kt`、`ui/calendar/CalendarViewModel.kt`、`ui/importscreen/*`、`ui/focus/*`、`ui/settings/*`、`ui/newtodo/NewTodoDialog.kt`、`ui/reminder/ReminderScreen.kt`、`util/DateFormats.kt`、`util/LunarCalendar.kt`
+- 视觉：米白 `#F7F5F1`、卡片 `#FFFFFF`、主字 `#2B2B2B`、次字 `#8A8A8A`、强调 `#6E8B8C`、高优/今天 `#D98C7A`、周末 `#C96B6B`、圆角 16dp、深色主题适配
+- 响应式：`WindowSizeClass`（Expanded ≥840dp）→ 左侧窄导航（今日/日历/倒计时/设置）+ 分栏；手机 → 底部 4 Tab
+- 今日页：
+  - Pad 展开：顶栏"今天 12月12日 周六 | 收起日历 | +新建 | +导入" + 左月历（农历小字/节日/周末红/今天圆形高亮/密度点）+ 右上今日待办 + 右下倒数日（升序）
+  - Pad 折叠：展开日历按钮 + 周条胶囊高亮 + 满宽双列
+  - 手机：默认折叠 = 日期大标题 + 周条 + 待办卡片流 + 倒数日；展开 = 月历面板 + 当日待办 + 倒数日
+- 日历 Tab：月历密度点、当日待办、本周 7 列密度条、月/周切换（周模式显示周条）
+- 导入页：Pad 双栏 / 手机上下；入口卡 + 预览框 + 草稿表 + 批量入库
+- 新建事件模态：取消 / 新建事件 / 完成；分类胶囊（提醒/日程/课程/倒数日/生日/纪念日）；内容、日期、时间、提醒方式（默认"任务发生时"）、重复（默认不重复）、优先级、备注
+- 强提醒全屏：左上当前时间 + 星期；中间任务名 + 超大时间 + "响铃中"（呼吸点）；底部 完成/稍后5分钟/稍后1小时；右下"长按3秒或双指下滑紧急退出"
+- 设置/可靠性页：7 项状态（通知/精确闹钟/全屏通知/悬浮窗/电池白名单/自启动/前台服务）+ 顶级"可用 x/7"+ 逐项跳转 + vivo 白名单引导 + "5 分钟后测试提醒"
+- 说明：农历使用系统 ICU `ChineseCalendar`（无外部数据表）；二十四节气未实现，列入后续迭代
+- 测试：`TodayScreenTest`（2）
+
+### T8 权限与保活配置
+
+- 改动文件：`app/src/main/AndroidManifest.xml`、`res/values/themes.xml`、`ui/settings/*`
+- Manifest 权限：`POST_NOTIFICATIONS`、`SCHEDULE_EXACT_ALARM`、`USE_EXACT_ALARM`、`USE_FULL_SCREEN_INTENT`、`SYSTEM_ALERT_WINDOW`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`WAKE_LOCK`、`VIBRATE`、`RECEIVE_BOOT_COMPLETED`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`、`DISABLE_KEYGUARD`、`READ_EXTERNAL_STORAGE(maxSdk=32 兼容)`
+- 组件：`ReminderActivity`（`excludeFromRecents`、`showWhenLocked`、`turnScreenOn`、独立 taskAffinity、纯黑主题）、`ReminderService`（`foregroundServiceType=mediaPlayback`）、`AlarmReceiver`、`ReminderActionReceiver`、`BootReceiver`
+- 保活链路：setAlarmClock 精确闹钟 → 前台服务常驻通知 → FULL_WAKE_LOCK 亮屏 → fullScreenIntent + 直接 startActivity 兜底 → BOOT_COMPLETED 重排补响 → 引导白名单
+- **vivo S7 白名单设置步骤**：
+  1. 设置 → 电池 → 后台耗电管理 → 允许 TodoForce「高耗电后台运行」
+  2. 设置 → 应用管理 → TodoForce → 自启动 开启、关联启动 允许
+  3. 最近任务卡片下拉锁定后台（避免一键清理）
+  4. 设置 → 电池 → 关闭睡眠模式 / 省电限制
+  5. 设置 → 应用管理 → TodoForce → 权限：通知、精确闹钟、悬浮窗（后台弹出界面）
+  6. 设置 → 电池 → 电池优化 → TodoForce 选择「不优化」
+  7. 完成设置后在 App 设置页点击「5 分钟后测试提醒」，锁屏等待验证 ≤5s 亮屏响铃
+
+### T9 回归与验收
+
+- 全量命令：`./gradlew testDebugUnitTest assembleDebug`
+- 结果：58/58 测试通过；APK 构建成功
+- 交付物：本文件、可运行工程、第 6 节真机手工验收清单、第 3 节命令汇总
+
+---
+
+## 5. 关键设计说明
+
+- **响铃不可自动消失**：`ReminderService` 仅在收到 `ReminderActionReceiver` 的 ACK 广播时停止；通知为 `ongoing`，无删除按钮；全屏页无 X、无返回。
+- **状态机**：`PENDING → (响铃) FIRED → COMPLETED / SNOOZED(→ 新闹钟) / MISSED(紧急退出或过期)`；`AlarmState` 同步记录 `ACKNOWLEDGED/SNOOZED/MISSED`，便于回溯。
+- **补响幂等**：`scanMissed` 只处理 `status=PENDING` 且已过期项，处理后置 `MISSED`，避免重复补响。
+- **重复任务**：完成时按 `RepeatRule`（每天/每周/每月，支持结束日期）生成下一实例并注册提醒。
+- **可测性**：所有时间计算走 `AppClock` + 纯函数 `ReminderPlanner`；闹钟通过 `AlarmGateway` 抽象，单测使用 `FakeAlarmGateway`。
+
+---
+
+## 6. 真机手工验收清单（vivo S7 / Android 10 重点）
+
+### T3 强提醒
+
+- [ ] 新建 3 分钟后、提前提醒 0 分钟的任务，**锁屏**放置：到点 ≤5s 自动亮屏并全屏弹出，任务名与超大时间正确，显示"响铃中"
+- [ ] 铃声通过 `USAGE_ALARM` 播放且音量渐强（静音/振动模式下仍应响铃，视系统设置而定）
+- [ ] 震动持续不停，与铃声同步
+- [ ] 放置 10 分钟不做任何操作：不自动关闭、通知不消失、铃声不中断（重点：无自动超时）
+- [ ] 点击"完成"：铃声/震动/通知立即停止，系统闹钟已取消（`dumpsys alarm` 无残留）
+- [ ] 点击"稍后5分钟"：5 分钟后再次全屏响铃；"稍后1小时"同理
+- [ ] 长按右下提示 3 秒：进度条走满后停止响铃；双指下滑同样可停止
+- [ ] 通知栏三个按钮（完成/稍后5分钟/稍后1小时）均生效
+- [ ] 响铃期间通知栏存在常驻"TodoForce 提醒服务运行中"前台服务通知
+- [ ] 提前提醒：提前 5 分钟任务在到点前 5 分钟出现一次提醒，到点再次提醒
+- [ ] 返回键无法关闭全屏页
+
+### T4 重启 / 杀进程补响
+
+- [ ] 建一条"1 分钟后"的任务 → 立刻重启手机 → 开机后闹钟仍在（`adb shell dumpsys alarm | grep -i todoforce` 有记录），到点正常响铃
+- [ ] 建一条已过期（改系统时间或等待）的 PENDING 任务 → `adb shell am force-stop com.todoforce.app` → 重新打开 App → 自动全屏补响并显示"错过补响"
+- [ ] 执行第 3 节 BOOT_COMPLETED 广播 → 过期项立即补响，未过期项重排成功
+- [ ] 稍后提醒中的任务在重启后仍会在原定时间再次响铃
+
+### T6 倒计时
+
+- [ ] 进入倒计时页：纯黑全屏、系统栏隐藏、屏幕常亮不熄灭
+- [ ] 轻触屏幕呼出底部控制条，25 分钟胶囊高亮；轻触空白处隐藏
+- [ ] 自定义分钟数生效；开始/暂停按钮状态正确
+- [ ] 设 1 分钟（自定义）→ 归零瞬间进入强提醒全屏并循环响铃
+- [ ] 退出需二次确认；确认后回到今日页
+
+### T7/T8 界面与可靠性
+
+- [ ] Pad（Y900 4K）：左窄导航 + 左右分栏，今日页展开/收起日历两态正常，文字清晰不模糊
+- [ ] 手机：底部 4 Tab；今日默认折叠；展开月历正常；导入页上下堆叠、草稿表可横向滚动编辑
+- [ ] 新建事件模态：分类胶囊、日期/时间选择、提醒方式与重复默认值正确
+- [ ] 设置页 7 项状态与实际系统开关一致，点击可跳转对应系统页面
+- [ ] vivo 白名单 7 步全部完成后，"5 分钟后测试提醒"锁屏可正常亮屏响铃
+- [ ] 深色模式下界面配色可读、不发灰
+
+---
+
+## 7. Demo 运行说明
+
+1. 安装：`adb install -r app/build/outputs/apk/debug/app-debug.apk`（或 Android Studio 直接 Run）
+2. 首次启动：允许通知权限；进入「设置」页逐项开启精确闹钟 / 全屏通知 / 悬浮窗 / 电池白名单
+3. 体验路径：
+   - 「+新建」创建 2 分钟后的提醒 → 锁屏等待 → 验证强提醒
+   - 「+导入」→ 选择 `.todo/.txt/.md` 或粘贴规范文本 → 勾选草稿 → 批量入库
+   - 「倒计时」Tab → 选 1 分钟自定义 → 开始 → 归零复用强提醒
+   - 「设置」→「5 分钟后测试提醒」验证完整链路
+4. 示例导入文本（可直接保存为 `plan.todo`）：
+
+```text
+# TodoForce 导入文件 v1
+# 生成日期: 2026-12-26
+任务名 | 日期 | 时间 | 优先级 | 重复 | 备注
+-----|------|------|--------|------|------
+背单词 | 2026-12-27 | 07:00 | 高 | 每天 | Unit5
+交物理作业 | 2026-12-27 | 23:59 | 高 | 不重复 |
+买文具 | 2026-12-28 |  | 低 | 不重复 | 笔+本
+```
+
+---
+
+## 8. 已知边界（MVP 明确不做 / 后续迭代）
+
+- 不做桌面小组件、广告、社交、强制登录、云同步（`SyncAdapter` 仅接口占位）
+- 不做拍照 OCR（P2）与自然语言添加（P3）
+- 农历纪念日已支持，二十四节气未实现（V1.1）
+- 全屏拉起在部分厂商（vivo/OPPO/小米）需白名单配合，无白名单时依赖通知全屏 Intent
+- 电磁/静音策略：遵循系统闹钟音量与勿扰设置，不强制突破
