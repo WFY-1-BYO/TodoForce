@@ -208,7 +208,7 @@ fun AppRoot() {
         FocusScreen(
             state = focusState,
             onToggle = focusVm::toggle,
-            onPreset = focusVm::setPreset,
+            onDuration = focusVm::setDuration,
             onTaskNameChange = focusVm::setTaskName,
             onExit = {
                 focusVm.exit()

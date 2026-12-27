@@ -96,4 +96,45 @@ class FocusTimerTest {
         assertEquals(listOf(5, 10, 15, 25, 30, 60), FocusTimer.PRESET_MINUTES)
         assertEquals(25, FocusTimer.DEFAULT_PRESET)
     }
+
+    @Test
+    fun `seconds preset supports half minute and label`() {
+        val timer = FocusTimer(30, "x")
+        assertEquals("00:30", timer.display())
+        timer.resetToSeconds(90)
+        assertEquals(90, timer.totalSeconds)
+        assertEquals("01:30", timer.display())
+        assertTrue(FocusTimer.PRESET_SECONDS.contains(30))
+        assertTrue(FocusTimer.PRESET_SECONDS.contains(60))
+        assertEquals("0:30", FocusTimer.presetLabel(30))
+        assertEquals("1:00", FocusTimer.presetLabel(60))
+        assertEquals("25", FocusTimer.presetLabel(25 * 60))
+    }
+
+    @Test
+    fun `sync remaining corrects drift and fires once`() {
+        val timer = FocusTimer(60, "x")
+        timer.startOrResume()
+        // 模拟 3 秒后才校准：直接跳到剩余 57 秒
+        assertFalse(timer.syncRemaining(57))
+        assertEquals(57, timer.remainingSeconds)
+        assertTrue(timer.syncRemaining(0))
+        assertEquals(1, timer.finishCount)
+        assertTrue(timer.isFinished)
+        // 结束后再校准不重复触发
+        assertFalse(timer.syncRemaining(0))
+        assertEquals(1, timer.finishCount)
+    }
+
+    @Test
+    fun `sync remaining never increases or runs while paused`() {
+        val timer = FocusTimer(60, "x")
+        assertFalse(timer.syncRemaining(10))
+        assertEquals(60, timer.remainingSeconds)
+
+        timer.startOrResume()
+        timer.syncRemaining(40)
+        assertFalse(timer.syncRemaining(55))
+        assertEquals(40, timer.remainingSeconds)
+    }
 }

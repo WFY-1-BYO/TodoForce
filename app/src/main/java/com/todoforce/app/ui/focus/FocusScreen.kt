@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,7 +67,7 @@ import com.todoforce.app.ui.theme.Teal
 fun FocusScreen(
     state: FocusUiState,
     onToggle: () -> Unit,
-    onPreset: (Int) -> Unit,
+    onDuration: (Int) -> Unit,
     onTaskNameChange: (String) -> Unit,
     onExit: () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -119,11 +121,15 @@ fun FocusScreen(
             Text(
                 text = state.display,
                 color = PureWhite,
-                fontSize = 104.sp,
+                fontSize = if (state.display.length > 5) 84.sp else 104.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Thin,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("focus_timer"),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("focus_timer"),
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,14 +176,22 @@ fun FocusScreen(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FocusTimer.PRESET_MINUTES.forEach { minutes ->
+                    FocusTimer.PRESET_SECONDS.forEach { seconds ->
                         ChipPill(
-                            text = "$minutes",
-                            selected = state.presetMinutes == minutes,
-                            onClick = { onPreset(minutes) },
+                            text = FocusTimer.presetLabel(seconds),
+                            selected = state.presetSeconds == seconds,
+                            onClick = { onDuration(seconds) },
                         )
                     }
-                    ChipPill(text = "自定义", selected = false, onClick = { showCustom = true })
+                    ChipPill(
+                        text = if (state.presetSeconds in FocusTimer.PRESET_SECONDS) {
+                            "自定义"
+                        } else {
+                            FocusTimer.presetLabel(state.presetSeconds)
+                        },
+                        selected = state.presetSeconds !in FocusTimer.PRESET_SECONDS,
+                        onClick = { showCustom = true },
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -216,23 +230,40 @@ fun FocusScreen(
     }
 
     if (showCustom) {
+        val parsed = parseDurationInput(customText)
         AlertDialog(
             onDismissRequest = { showCustom = false },
-            title = { Text("自定义时长（分钟）") },
+            title = { Text("自定义时长（分:秒 或 分钟）") },
             text = {
-                OutlinedTextField(
-                    value = customText,
-                    onValueChange = { customText = it.filter(Char::isDigit).take(3) },
-                    singleLine = true,
-                    placeholder = { Text("例如 45") },
-                )
+                Column {
+                    OutlinedTextField(
+                        value = customText,
+                        onValueChange = { customText = it.filter { ch -> ch.isDigit() || ch == ':' }.take(6) },
+                        singleLine = true,
+                        placeholder = { Text("例如 1:30 或 45") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (parsed != null) {
+                            "计时 ${"%02d:%02d".format(parsed / 60, parsed % 60)}，归零后触发强提醒"
+                        } else {
+                            "支持 mm:ss（如 1:30）或纯分钟数（如 45）"
+                        },
+                        fontSize = 11.sp,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    customText.toIntOrNull()?.takeIf { it in 1..999 }?.let { onPreset(it) }
-                    customText = ""
-                    showCustom = false
-                }) { Text("确定") }
+                TextButton(
+                    onClick = {
+                        if (parsed != null) onDuration(parsed)
+                        customText = ""
+                        showCustom = false
+                    },
+                    enabled = parsed != null,
+                ) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { showCustom = false }) { Text("取消") } },
         )
@@ -272,6 +303,22 @@ fun FocusScreen(
             },
         )
     }
+}
+
+/** 解析自定义时长输入：支持 mm:ss 与纯分钟，返回秒数（1..99 小时）。 */
+private fun parseDurationInput(input: String): Int? {
+    val text = input.trim()
+    if (text.isEmpty()) return null
+    if (text.contains(':')) {
+        val parts = text.split(':')
+        if (parts.size != 2 || parts[1].isEmpty()) return null
+        val minutes = parts[0].toIntOrNull() ?: 0
+        val seconds = parts[1].toIntOrNull() ?: return null
+        if (minutes < 0 || seconds !in 0..59) return null
+        return (minutes * 60 + seconds).takeIf { it in 1..99 * 3600 }
+    }
+    val minutes = text.toIntOrNull() ?: return null
+    return (minutes * 60).takeIf { minutes in 1..999 }
 }
 
 /** 倒计时页常亮 + 隐藏系统栏。 */
