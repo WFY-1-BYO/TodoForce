@@ -64,11 +64,40 @@ class CalendarViewModel(
     }
 
     fun nextMonth() {
-        month.value = month.value.plusMonths(1)
+        val target = month.value.plusMonths(1)
+        jumpTo(target)
     }
 
     fun previousMonth() {
-        month.value = month.value.minusMonths(1)
+        val target = month.value.minusMonths(1)
+        jumpTo(target)
+    }
+
+    /** 年/月快速跳转：只换展示月份，选中日期落到该月 1 号以避免同号越界。 */
+    fun jumpTo(target: YearMonth) {
+        month.value = target
+        if (YearMonth.from(selected.value) != target) {
+            selected.value = target.atDay(1)
+        }
+    }
+
+    /** 周模式：前后翻一周，选中日期同步移动。 */
+    fun previousWeek() {
+        val target = selected.value.minusWeeks(1)
+        selected.value = target
+        month.value = YearMonth.from(target)
+    }
+
+    fun nextWeek() {
+        val target = selected.value.plusWeeks(1)
+        selected.value = target
+        month.value = YearMonth.from(target)
+    }
+
+    fun goToday() {
+        val now = LocalDate.now()
+        selected.value = now
+        month.value = YearMonth.from(now)
     }
 
     fun setMode(mode: CalendarMode) {

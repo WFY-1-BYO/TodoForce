@@ -1,9 +1,11 @@
 package com.todoforce.app.ui.calendar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,10 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,27 +50,46 @@ fun CalendarScreen(
     isPad: Boolean,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onToday: () -> Unit,
+    onJumpTo: (java.time.YearMonth) -> Unit,
     onSelectDate: (java.time.LocalDate) -> Unit,
     onModeChange: (CalendarMode) -> Unit,
     onToggleTodo: (TodoItem) -> Unit,
     onDeleteTodo: (TodoItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showPicker by remember { mutableStateOf(false) }
+    val isWeek = state.mode == CalendarMode.WEEK
     Column(modifier.fillMaxSize().padding(horizontal = if (isPad) 28.dp else 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { if (isWeek) onPreviousWeek() else onPreviousMonth() },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.width(34.dp).testTag("calendar_prev"),
+            ) { Text("‹", fontSize = 22.sp, color = Teal) }
             Text(
-                text = DateFormats.monthTitle(state.month),
-                fontSize = if (isPad) 24.sp else 22.sp,
+                text = if (isWeek) weekTitle(state.selectedDate) else DateFormats.monthTitle(state.month),
+                fontSize = if (isPad) 22.sp else 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("calendar_title"),
+                modifier = Modifier
+                    .clickable { showPicker = true }
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("calendar_title"),
             )
-            Spacer(Modifier.width(12.dp))
-            TextButton(onClick = onPreviousMonth) { Text("上月", fontSize = 12.sp, color = Teal) }
-            TextButton(onClick = onNextMonth) { Text("下月", fontSize = 12.sp, color = Teal) }
+            TextButton(
+                onClick = { if (isWeek) onNextWeek() else onNextMonth() },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.width(34.dp).testTag("calendar_next"),
+            ) { Text("›", fontSize = 22.sp, color = Teal) }
+            TextButton(onClick = onToday, modifier = Modifier.testTag("calendar_today")) {
+                Text("今天", fontSize = 12.sp, color = Teal)
+            }
             Spacer(Modifier.weight(1f))
             ChipPill("月", state.mode == CalendarMode.MONTH, { onModeChange(CalendarMode.MONTH) })
             Spacer(Modifier.width(6.dp))
-            ChipPill("周", state.mode == CalendarMode.WEEK, { onModeChange(CalendarMode.WEEK) })
+            ChipPill("周", isWeek, { onModeChange(CalendarMode.WEEK) })
         }
         Spacer(Modifier.height(12.dp))
 
@@ -120,6 +146,93 @@ fun CalendarScreen(
             }
         }
     }
+
+    if (showPicker) {
+        MonthYearPickerDialog(
+            initial = state.month,
+            today = state.today,
+            onDismiss = { showPicker = false },
+            onConfirm = { target ->
+                onJumpTo(target)
+                showPicker = false
+            },
+        )
+    }
+}
+
+/** 周模式标题：显示本周一~周日，跨月时带上月份。 */
+private fun weekTitle(date: java.time.LocalDate): String {
+    val start = date.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+    val end = start.plusDays(6)
+    return if (start.monthValue == end.monthValue) {
+        "${start.monthValue}月${start.dayOfMonth}日 - ${end.dayOfMonth}日"
+    } else {
+        "${start.monthValue}月${start.dayOfMonth}日 - ${end.monthValue}月${end.dayOfMonth}日"
+    }
+}
+
+/** 年/月快速选择面板：上下切换年份，点月份直接跳转。 */
+@Composable
+private fun MonthYearPickerDialog(
+    initial: java.time.YearMonth,
+    today: java.time.LocalDate,
+    onDismiss: () -> Unit,
+    onConfirm: (java.time.YearMonth) -> Unit,
+) {
+    var year by remember { mutableStateOf(initial.year) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("跳到年 / 月", fontSize = 16.sp) },
+        text = {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { year -= 1 }) { Text("‹", fontSize = 20.sp, color = Teal) }
+                    Text(
+                        "$year 年",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.width(96.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    TextButton(onClick = { year += 1 }) { Text("›", fontSize = 20.sp, color = Teal) }
+                    TextButton(onClick = { year = today.year }) { Text("今年", fontSize = 11.sp, color = Teal) }
+                }
+                Spacer(Modifier.height(8.dp))
+                repeat(3) { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        repeat(4) { col ->
+                            val monthValue = row * 4 + col + 1
+                            val target = java.time.YearMonth.of(year, monthValue)
+                            val selected = target == initial
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(3.dp)
+                                    .background(
+                                        if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable { onConfirm(target) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "$monthValue 月",
+                                    fontSize = 12.sp,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable

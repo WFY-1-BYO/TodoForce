@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.todoforce.app.ui.theme.Coral
@@ -118,31 +118,51 @@ private fun DayCell(
         isWeekend -> WeekendRed
         else -> colors.onSurface
     }
-    Column(
+    // 固定格高 + 绝对定位密度点：不再用 aspectRatio 挤压，农历/节日两行也能完整显示
+    Box(
         modifier = Modifier
             .padding(2.dp)
-            .aspectRatio(0.86f)
-            .background(highlight.copy(alpha = if (isToday || isSelected) 1f else 0f), RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .fillMaxWidth()
+            .height(CELL_HEIGHT)
+            .background(
+                highlight.copy(alpha = if (isToday || isSelected) 1f else 0f),
+                RoundedCornerShape(12.dp),
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = date.dayOfMonth.toString(),
-            fontSize = 16.sp,
-            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
-            color = textColor,
-        )
-        Text(
-            text = lunar,
-            fontSize = 9.sp,
-            maxLines = 1,
-            color = textColor.copy(alpha = 0.62f),
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                fontSize = 15.sp,
+                lineHeight = 17.sp,
+                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                color = textColor,
+            )
+            Text(
+                text = lunar,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                maxLines = 2,
+                softWrap = true,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis,
+                color = if (LunarCalendar.isFestival(date) && !isToday && !isSelected) {
+                    Coral
+                } else {
+                    textColor.copy(alpha = 0.62f)
+                },
+                modifier = Modifier.padding(horizontal = 1.dp),
+            )
+        }
         Box(
             Modifier
-                .padding(top = 2.dp)
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
                 .size(4.dp)
                 .background(
                     if (density > 0) {
@@ -155,6 +175,9 @@ private fun DayCell(
         )
     }
 }
+
+/** 月历单元格固定高度，保证 7 行对齐且农历小字不被裁切。 */
+private val CELL_HEIGHT = 54.dp
 
 /** 周条：一~日 胶囊，今天高亮。 */
 @Composable
