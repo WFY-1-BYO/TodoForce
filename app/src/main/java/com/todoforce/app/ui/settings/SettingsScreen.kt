@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,67 @@ import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.ui.theme.WeekendRed
 
+/** 单项设置的系统页操作说明（F10：先讲步骤，再跳转）。 */
+private data class SettingGuide(val title: String, val steps: List<String>, val action: String)
+
+private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
+    "notification" to SettingGuide(
+        title = "开启通知权限",
+        steps = listOf(
+            "点击下方「去设置」进入本应用的通知设置页",
+            "打开「允许通知」开关",
+            "返回本页点「刷新状态」确认已开启",
+        ),
+        action = "去通知设置",
+    ),
+    "exact_alarm" to SettingGuide(
+        title = "允许精确闹钟",
+        steps = listOf(
+            "点击「去设置」进入「闹钟和提醒」页面",
+            "打开「允许设定闹钟和提醒」",
+            "返回本页刷新，状态变为已允许",
+        ),
+        action = "去开启",
+    ),
+    "fullscreen" to SettingGuide(
+        title = "允许全屏通知",
+        steps = listOf(
+            "点击「去设置」进入「全屏通知」页面",
+            "打开「允许全屏通知」开关",
+            "锁屏时即可直接全屏弹提醒",
+        ),
+        action = "去开启",
+    ),
+    "overlay" to SettingGuide(
+        title = "允许后台弹出界面",
+        steps = listOf(
+            "点击「去设置」进入「显示在其他应用上层」页面",
+            "打开开关并确认弹窗",
+            "提升锁屏/后台拉起全屏的成功率",
+        ),
+        action = "去开启",
+    ),
+    "battery" to SettingGuide(
+        title = "加入电池优化白名单",
+        steps = listOf(
+            "点击「去设置」进入电池优化页面",
+            "选择「允许」或「不优化」TodoForce",
+            "避免后台被系统清理导致漏响",
+        ),
+        action = "去设置",
+    ),
+    "autostart" to SettingGuide(
+        title = "允许自启动 / 关联启动（vivo）",
+        steps = listOf(
+            "点击「去设置」，vivo/iQOO 会优先打开「自启动管理」",
+            "把 TodoForce 的自启动、关联启动全部打开",
+            "若跳到了应用详情页：进入「权限」→「自启动」手动允许",
+            "最近任务里下拉锁定卡片，避免被一键清理",
+        ),
+        action = "去设置",
+    ),
+)
+
 /** 设置 / 可靠性页（T7/T8）：权限状态、vivo 白名单引导、5 分钟测试提醒。 */
 @Composable
 fun SettingsScreen(
@@ -50,6 +112,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
+    var guideKey by remember { mutableStateOf<String?>(null) }
     Column(
         modifier
             .fillMaxSize()
@@ -92,7 +155,12 @@ fun SettingsScreen(
         Spacer(Modifier.height(12.dp))
 
         state.items.forEach { item ->
-            ReliabilityRow(item = item, onOpenSetting = onOpenSetting)
+            ReliabilityRow(
+                item = item,
+                onOpenSetting = { key ->
+                    if (key == "fgs") onRefresh() else guideKey = key
+                },
+            )
             Spacer(Modifier.height(8.dp))
         }
 
@@ -161,6 +229,38 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(28.dp))
+    }
+
+    val key = guideKey
+    if (key != null) {
+        val guide = SETTINGS_GUIDES[key]
+        AlertDialog(
+            onDismissRequest = { guideKey = null },
+            title = { Text(guide?.title ?: "操作说明", fontSize = 16.sp) },
+            text = {
+                Column {
+                    (guide?.steps ?: listOf("点击「去设置」进入系统页面", "按页面提示开启对应权限", "返回本页刷新状态"))
+                        .forEachIndexed { index, step ->
+                            Text(
+                                "${index + 1}. $step",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 3.dp),
+                            )
+                        }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        guideKey = null
+                        onOpenSetting(key)
+                    },
+                    modifier = Modifier.testTag("guide_confirm"),
+                ) { Text(guide?.action ?: "去设置", color = Teal) }
+            },
+            dismissButton = { TextButton(onClick = { guideKey = null }) { Text("取消") } },
+        )
     }
 }
 

@@ -174,4 +174,42 @@ class SettingsViewModel(
         }
         else -> null
     }
+
+    /**
+     * F10：返回可依次尝试的跳转 Intent 列表。
+     * vivo/iQOO 先试厂商自启动页组件，失败/不存在时回退到应用详情页。
+     */
+    fun settingsIntents(key: String): List<Intent> = when (key) {
+        "autostart" -> buildList {
+            if (isVivoFamily()) {
+                add(
+                    Intent().setComponent(
+                        android.content.ComponentName(
+                            "com.vivo.permissionmanager",
+                            "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+                        )
+                    )
+                )
+                add(
+                    Intent().setComponent(
+                        android.content.ComponentName(
+                            "com.iqoo.secure",
+                            "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
+                        )
+                    )
+                )
+            }
+            add(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+            )
+        }
+        else -> listOfNotNull(settingsIntent(key))
+    }
+
+    private fun isVivoFamily(): Boolean {
+        val brand = (Build.BRAND + Build.MANUFACTURER).lowercase()
+        return brand.contains("vivo") || brand.contains("iqoo")
+    }
 }

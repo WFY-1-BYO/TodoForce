@@ -261,8 +261,17 @@ fun AppRoot() {
                     isPad = isPad,
                     onRefresh = settingsVm::refresh,
                     onOpenSetting = { key ->
-                        settingsVm.settingsIntent(key)?.let { intent ->
-                            runCatching { context.startActivity(intent) }
+                        // F10：按顺序尝试厂商页 → 应用详情页，全部失败时提示手动设置
+                        var opened = false
+                        for (intent in settingsVm.settingsIntents(key)) {
+                            if (intent.resolveActivity(context.packageManager) == null) continue
+                            if (runCatching { context.startActivity(intent) }.isSuccess) {
+                                opened = true
+                                break
+                            }
+                        }
+                        if (!opened) {
+                            Toast.makeText(context, "未找到对应系统页面，请在系统设置中手动开启", Toast.LENGTH_LONG).show()
                         }
                     },
                     onTestReminder = { settingsVm.scheduleTestReminder() },
