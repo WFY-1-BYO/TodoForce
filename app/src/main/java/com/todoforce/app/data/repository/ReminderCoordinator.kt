@@ -115,6 +115,8 @@ class ReminderCoordinator(
             }
 
             AckAction.SNOOZE_5M -> snooze(todo, 5)
+            AckAction.SNOOZE_10M -> snooze(todo, 10)
+            AckAction.SNOOZE_30M -> snooze(todo, 30)
             AckAction.SNOOZE_1H -> snooze(todo, 60)
         }
     }

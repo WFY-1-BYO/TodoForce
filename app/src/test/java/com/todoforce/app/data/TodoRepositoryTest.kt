@@ -192,6 +192,20 @@ class TodoRepositoryTest {
     }
 
     @Test
+    fun `snooze ten and thirty minutes use matching offsets`() = runBlocking {
+        val ten = repo.save(todo(title = "十分钟"))
+        assertEquals(
+            startMillis + 10 * 60 * 1000L,
+            coordinator.acknowledge(ten.id, AckAction.SNOOZE_10M)!!.snoozeUntil,
+        )
+        val thirty = repo.save(todo(title = "三十分钟"))
+        assertEquals(
+            startMillis + 30 * 60 * 1000L,
+            coordinator.acknowledge(thirty.id, AckAction.SNOOZE_30M)!!.snoozeUntil,
+        )
+    }
+
+    @Test
     fun `missed scan marks only overdue pending items`() = runBlocking {
         val overdue = repo.save(todo(title = "过期", date = "2026-12-25", time = "08:00"))
         val future = repo.save(todo(title = "未来", date = "2026-12-28", time = "08:00"))

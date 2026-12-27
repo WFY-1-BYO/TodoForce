@@ -158,28 +158,27 @@ fun ReminderScreen(
                 Text("完成", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = { onAction(AckAction.SNOOZE_5M) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("btn_snooze_5"),
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f)),
-                ) {
-                    Text("稍后5分钟", color = PureWhite, fontSize = 15.sp)
-                }
-                OutlinedButton(
-                    onClick = { onAction(AckAction.SNOOZE_1H) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("btn_snooze_60"),
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f)),
-                ) {
-                    Text("稍后1小时", color = PureWhite, fontSize = 15.sp)
+            // F9：稍后提醒扩展为 5 / 10 / 30 / 60 分钟四档
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    AckAction.SNOOZE_5M to ("5分钟" to "btn_snooze_5"),
+                    AckAction.SNOOZE_10M to ("10分钟" to "btn_snooze_10"),
+                    AckAction.SNOOZE_30M to ("30分钟" to "btn_snooze_30"),
+                    AckAction.SNOOZE_1H to ("1小时" to "btn_snooze_60"),
+                ).forEach { (action, labelAndTag) ->
+                    val (label, tag) = labelAndTag
+                    OutlinedButton(
+                        onClick = { onAction(action) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag(tag),
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+                    ) {
+                        Text("稍后$label", color = PureWhite, fontSize = 12.sp, maxLines = 1)
+                    }
                 }
             }
 

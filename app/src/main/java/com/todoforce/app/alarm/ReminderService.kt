@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import com.todoforce.app.TodoForceApp
+import com.todoforce.app.domain.alarm.RingRoute
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 响铃会话状态（供全屏 Activity 感知“已被处理”并自动关闭）。 */
@@ -49,6 +50,16 @@ class ReminderService : Service() {
     private var currentTimeText: String = ""
     private var startedAt: Long = 0L
 
+    /** F8：当前是否有耳机输出（有线 / USB / 蓝牙）。 */
+    private var headphones: Boolean = false
+
+    /** 插拔耳机/连接蓝牙时实时切换声音路由。 */
+    private val deviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) = refreshRoute()
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>) = refreshRoute()
+    }
+
     private val rampRunnable = object : Runnable {
         override fun run() {
             rampStep++
@@ -68,7 +79,32 @@ class ReminderService : Service() {
         super.onCreate()
         ReminderNotifier.ensureChannels(this)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        headphones = detectHeadphones()
+        runCatching { audioManager.registerAudioDeviceCallback(deviceCallback, handler) }
         ReminderSession.active.value = true
+    }
+
+    private fun detectHeadphones(): Boolean = runCatching {
+        RingRoute.hasHeadphones(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+    }.getOrDefault(false)
+
+    /** 路由变化时重建音频输出，保证「连耳机→耳机响、拔耳机→恢复外放」。 */
+    private fun refreshRoute() {
+        val now = detectHeadphones()
+        if (now == headphones) return
+        headphones = now
+        if (player == null && toneGenerator == null) return
+        stopSoundOnly()
+        playAlarmSound()
+    }
+
+    private fun stopSoundOnly() {
+        handler.removeCallbacks(rampRunnable)
+        toneRunnable?.let { handler.removeCallbacks(it) }
+        toneRunnable = null
+        releasePlayer()
+        toneGenerator?.release()
+        toneGenerator = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -125,12 +161,7 @@ class ReminderService : Service() {
         try {
             if (uri != null) {
                 player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
+                    setAudioAttributes(RingRoute.attributes(headphones))
                     setDataSource(this@ReminderService, uri)
                     isLooping = true
                     prepare()
@@ -152,7 +183,7 @@ class ReminderService : Service() {
     /** 兜底：设备无闹铃资源时用系统音调间歇鸣响。 */
     private fun startToneLoop() {
         try {
-            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+            val tone = ToneGenerator(RingRoute.stream(headphones), 90)
             toneGenerator = tone
         } catch (e: Exception) {
             Log.e("ReminderService", "ToneGenerator unavailable", e)
@@ -222,21 +253,17 @@ class ReminderService : Service() {
 
     private fun requestAudioFocus() {
         try {
+            val attributes = RingRoute.attributes(headphones)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
+                    .setAudioAttributes(attributes)
                     .build()
                 audioManager.requestAudioFocus(request)
             } else {
                 @Suppress("DEPRECATION")
                 audioManager.requestAudioFocus(
                     null,
-                    AudioManager.STREAM_ALARM,
+                    RingRoute.stream(headphones),
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
                 )
             }
@@ -274,6 +301,7 @@ class ReminderService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
         stopRinging()
         ReminderSession.active.value = false
         super.onDestroy()

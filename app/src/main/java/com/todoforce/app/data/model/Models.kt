@@ -25,8 +25,8 @@ enum class AlarmKind { LEAD, EXACT }
 /** 闹钟状态。 */
 enum class AlarmState { SCHEDULED, FIRED, ACKNOWLEDGED, SNOOZED, MISSED }
 
-/** 提醒被处理的方式。 */
-enum class AckAction { COMPLETE, SNOOZE_5M, SNOOZE_1H, EMERGENCY_EXIT }
+/** 提醒被处理的方式。稍后档位：5 / 10 / 30 / 60 分钟（F9）。 */
+enum class AckAction { COMPLETE, SNOOZE_5M, SNOOZE_10M, SNOOZE_30M, SNOOZE_1H, EMERGENCY_EXIT }
 
 /** 倒计时状态。 */
 enum class FocusState { RUNNING, PAUSED, FINISHED, ABORTED }

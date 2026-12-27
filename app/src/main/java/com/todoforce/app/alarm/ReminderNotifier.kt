@@ -78,6 +78,8 @@ object ReminderNotifier {
             .setContentIntent(content)
             .addAction(0, "完成", actionIntent(context, todoId, AckAction.COMPLETE, 2001))
             .addAction(0, "稍后5分钟", actionIntent(context, todoId, AckAction.SNOOZE_5M, 2002))
+            .addAction(0, "稍后10分钟", actionIntent(context, todoId, AckAction.SNOOZE_10M, 2004))
+            .addAction(0, "稍后30分钟", actionIntent(context, todoId, AckAction.SNOOZE_30M, 2005))
             .addAction(0, "稍后1小时", actionIntent(context, todoId, AckAction.SNOOZE_1H, 2003))
             .build()
     }

@@ -59,7 +59,12 @@ class ReminderScreenTest {
             }
         }
         rule.onNodeWithTag("btn_snooze_5").performClick()
+        rule.onNodeWithTag("btn_snooze_10").performClick()
+        rule.onNodeWithTag("btn_snooze_30").performClick()
         rule.onNodeWithTag("btn_snooze_60").performClick()
-        assertEquals(listOf(AckAction.SNOOZE_5M, AckAction.SNOOZE_1H), actions)
+        assertEquals(
+            listOf(AckAction.SNOOZE_5M, AckAction.SNOOZE_10M, AckAction.SNOOZE_30M, AckAction.SNOOZE_1H),
+            actions,
+        )
     }
 }
