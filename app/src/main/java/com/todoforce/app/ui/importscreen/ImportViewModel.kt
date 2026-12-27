@@ -8,13 +8,17 @@ import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
 import com.todoforce.app.data.model.TodoSource
 import com.todoforce.app.data.repository.TodoRepository
+import com.todoforce.app.domain.importfile.ImportFileGuard
 import com.todoforce.app.domain.importfile.ParseResult
 import com.todoforce.app.domain.importfile.ParsedTodo
 import com.todoforce.app.domain.importfile.TodoImportParser
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 草稿行：可勾选、可行内编辑，非法行标红但不阻塞合法行。 */
 data class DraftRow(
@@ -52,13 +56,18 @@ data class ImportUiState(
     val warnings: List<String> = emptyList(),
     val rows: List<DraftRow> = emptyList(),
     val committedCount: Int? = null,
+    val committedUnscheduled: Int = 0,
+    val loading: Boolean = false,
+    val fileError: String? = null,
 ) {
     val selectedCount: Int get() = rows.count { it.selected && it.valid }
     val invalidCount: Int get() = rows.count { !it.valid }
+    val unscheduledCount: Int get() = rows.count { it.selected && it.valid && it.date.isNullOrBlank() }
 }
 
 class ImportViewModel(
     private val repo: TodoRepository,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ImportUiState())
@@ -67,13 +76,59 @@ class ImportViewModel(
     private var nextKey = 0
 
     fun updateText(text: String) {
-        _state.value = _state.value.copy(rawText = text, fileName = null, committedCount = null)
+        _state.value = _state.value.copy(
+            rawText = text, fileName = null, committedCount = null, fileError = null,
+        )
         reparse()
     }
 
     fun loadFile(name: String, content: String) {
-        _state.value = _state.value.copy(rawText = content, fileName = name, committedCount = null)
+        _state.value = _state.value.copy(
+            rawText = content, fileName = name, committedCount = null, fileError = null,
+        )
         reparse()
+    }
+
+    /** 从 SAF/文件读取字节后调用：体积与二进制校验全部在 IO 线程完成。 */
+    fun loadFromFile(name: String, read: suspend () -> ByteArray?) {
+        if (_state.value.loading) return
+        _state.value = _state.value.copy(loading = true, fileError = null, committedCount = null)
+        viewModelScope.launch {
+            val bytes = withContext(io) { runCatching { read() }.getOrNull() }
+            if (bytes == null) {
+                _state.value = _state.value.copy(
+                    loading = false,
+                    fileError = "无法读取文件，请重试或改用「粘贴文字」",
+                )
+                return@launch
+            }
+            when (val verdict = ImportFileGuard.check(bytes)) {
+                is ImportFileGuard.Verdict.Ok -> {
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        fileError = null,
+                        fileName = name,
+                        rawText = verdict.text,
+                    )
+                    reparse()
+                }
+                is ImportFileGuard.Verdict.Empty -> {
+                    _state.value = _state.value.copy(loading = false, fileError = "文件内容为空，请重新选择")
+                }
+                is ImportFileGuard.Verdict.TooLarge -> {
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        fileError = "文件 ${verdict.bytes / 1024}KB 超过 2MB 上限，请拆分后再导入",
+                    )
+                }
+                is ImportFileGuard.Verdict.NotText -> {
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        fileError = "${verdict.reason}，请选择文本文件（.todo / .txt / .md）",
+                    )
+                }
+            }
+        }
     }
 
     fun setLooseMode(enabled: Boolean) {
@@ -145,9 +200,13 @@ class ImportViewModel(
     fun commit(onDone: (Int) -> Unit) {
         val rows = _state.value.rows.filter { it.selected && it.valid }
         if (rows.isEmpty()) return
+        val unscheduled = rows.count { it.date.isNullOrBlank() }
         viewModelScope.launch {
             val count = repo.saveAll(rows.map { it.toTodoItem() })
-            _state.value = _state.value.copy(committedCount = count)
+            _state.value = _state.value.copy(
+                committedCount = count,
+                committedUnscheduled = unscheduled,
+            )
             onDone(count)
         }
     }

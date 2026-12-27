@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +57,7 @@ import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.ui.theme.WeekendRed
 
 /**
- * 导入页（T5）：SAF 选文件 / 粘贴文本 / 宽松模式 / 预览框 / 草稿核对表 / 批量入库。
+ * 导入页（T5）：SAF 选文件 / 粘贴文本 / 宽松模式 / 标准化预览 / 草稿核对表 / 批量入库。
  * Pad 双栏、手机上下堆叠。
  */
 @Composable
@@ -64,6 +65,7 @@ fun ImportScreen(
     state: ImportUiState,
     isPad: Boolean,
     onTextChange: (String) -> Unit,
+    onFilePicked: (Uri, String) -> Unit,
     onLooseChange: (Boolean) -> Unit,
     onToggleRow: (Int) -> Unit,
     onToggleAll: (Boolean) -> Unit,
@@ -80,15 +82,10 @@ fun ImportScreen(
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
 
+    // 只接受文本类 MIME：图片等二进制文件不再出现在选择器里
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        val name = queryDisplayName(context, uri)
-        val content = runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        }.getOrNull()
-        if (content != null) {
-            onTextChange(content)
-        }
+        onFilePicked(uri, queryDisplayName(context, uri))
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = if (isPad) 28.dp else 16.dp)) {
@@ -96,7 +93,7 @@ fun ImportScreen(
             Column(Modifier.weight(1f)) {
                 Text("导入待办", fontSize = if (isPad) 24.sp else 22.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "支持 .todo / .txt / .md（UTF-8），也可直接粘贴文本",
+                    "支持 .todo / .txt / .md（UTF-8，≤2MB），也可直接粘贴文本",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -116,7 +113,7 @@ fun ImportScreen(
                 Column(Modifier.weight(0.42f)) {
                     EntryPane(
                         state = state,
-                        onPickFile = { picker.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
+                        onPickFile = { picker.launch(arrayOf("text/*")) },
                         onPaste = { showPaste = true },
                         onLooseChange = onLooseChange,
                         onTextChange = onTextChange,
@@ -142,7 +139,7 @@ fun ImportScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 EntryPane(
                     state = state,
-                    onPickFile = { picker.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
+                    onPickFile = { picker.launch(arrayOf("text/*")) },
                     onPaste = { showPaste = true },
                     onLooseChange = onLooseChange,
                     onTextChange = onTextChange,
@@ -197,6 +194,7 @@ private fun EntryPane(
     onLooseChange: (Boolean) -> Unit,
     onTextChange: (String) -> Unit,
 ) {
+    var showRaw by remember { mutableStateOf(false) }
     Column {
         SoftCard(Modifier.fillMaxWidth()) {
             Column {
@@ -238,40 +236,87 @@ private fun EntryPane(
                         )
                     }
                 }
+                if (state.loading) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("正在读取文件…", fontSize = 11.sp, color = Teal, modifier = Modifier.testTag("import_loading"))
+                }
+                if (state.fileError != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        state.fileError,
+                        fontSize = 11.sp,
+                        color = Coral,
+                        modifier = Modifier.testTag("import_error"),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("预览", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("预览（标准化 6 列）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 120.dp, max = 220.dp)
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-                .padding(12.dp)
-        ) {
-            BasicTextField(
-                value = state.rawText,
-                onValueChange = onTextChange,
-                modifier = Modifier.fillMaxWidth().testTag("import_preview"),
-                textStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(Teal),
-                decorationBox = { inner ->
-                    if (state.rawText.isEmpty()) {
+        SoftCard(Modifier.fillMaxWidth()) {
+            Column {
+                if (state.rows.isEmpty()) {
+                    Text(
+                        if (state.rawText.isEmpty()) "在此粘贴，或先选择文件…" else "未解析出有效行，请检查格式",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 10.dp).testTag("import_preview"),
+                    )
+                } else {
+                    Column(Modifier.horizontalScroll(rememberScrollState())) {
+                        PreviewHeaderRow()
+                        state.rows.take(PREVIEW_LIMIT).forEach { PreviewRow(it) }
+                    }
+                    if (state.rows.size > PREVIEW_LIMIT) {
                         Text(
-                            "在此粘贴，或先选择文件…",
-                            fontSize = 11.sp,
+                            "共 ${state.rows.size} 项，完整核对见下方草稿表",
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    inner()
-                },
-            )
-        }
-        if (state.warnings.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            state.warnings.take(4).forEach { warning ->
-                Text("· $warning", fontSize = 10.sp, color = Coral)
+                }
+                if (state.rawText.isNotEmpty()) {
+                    val lines = remember(state.rawText) { state.rawText.trim().lines().size }
+                    TextButton(
+                        onClick = { showRaw = !showRaw },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("toggle_raw_text"),
+                    ) {
+                        Text(
+                            if (showRaw) "收起原始文本（$lines 行）" else "查看原始文本（$lines 行）",
+                            fontSize = 11.sp,
+                            color = Teal,
+                        )
+                    }
+                    if (showRaw) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 100.dp, max = 200.dp)
+                                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            BasicTextField(
+                                value = state.rawText,
+                                onValueChange = onTextChange,
+                                modifier = Modifier.fillMaxWidth().testTag("raw_text_field"),
+                                textStyle = TextStyle(
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(Teal),
+                            )
+                        }
+                    }
+                }
+                if (state.warnings.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    state.warnings.take(4).forEach { warning ->
+                        Text("· $warning", fontSize = 10.sp, color = Coral)
+                    }
+                }
             }
         }
     }
@@ -341,7 +386,12 @@ private fun DraftPane(
             if (state.committedCount != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "已入库 ${state.committedCount} 项，提醒已注册",
+                    buildString {
+                        append("已入库 ${state.committedCount} 项，提醒已注册")
+                        if (state.committedUnscheduled > 0) {
+                            append("；其中 ${state.committedUnscheduled} 项无日期，已放入今日页「待安排」")
+                        }
+                    },
                     fontSize = 11.sp,
                     color = Teal,
                 )
@@ -357,6 +407,89 @@ private val COL_TIME = 78.dp
 private val COL_PRIORITY = 64.dp
 private val COL_REPEAT = 76.dp
 private val COL_NOTE = 150.dp
+
+/** 预览最多显示的标准化行数，其余引导到草稿表查看。 */
+private const val PREVIEW_LIMIT = 4
+
+@Composable
+private fun PreviewHeaderRow() {
+    Row(
+        Modifier
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            "任务" to COL_TITLE,
+            "日期" to COL_DATE,
+            "时间" to COL_TIME,
+            "优先级" to COL_PRIORITY,
+            "重复" to COL_REPEAT,
+            "备注" to COL_NOTE,
+        ).forEach { (text, width) ->
+            Text(
+                text = text,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(width).padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+/** 标准化只读预览行：与草稿表列顺序一致，解析结果先规范化再展示。 */
+@Composable
+private fun PreviewRow(row: DraftRow) {
+    Row(
+        Modifier
+            .background(
+                if (row.valid) Color.Transparent else WeekendRed.copy(alpha = 0.08f),
+                RoundedCornerShape(8.dp),
+            )
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PreviewCell(row.title.ifBlank { "（缺任务名）" }, COL_TITLE, if (row.valid) null else WeekendRed)
+        PreviewCell(row.date.orEmpty().ifBlank { "无日期" }, COL_DATE, null)
+        PreviewCell(row.time.orEmpty().ifBlank { "全天" }, COL_TIME, null)
+        PreviewCell(
+            text = priorityLabel(row.priority),
+            width = COL_PRIORITY,
+            color = when (row.priority) {
+                Priority.HIGH -> Coral
+                Priority.MEDIUM -> Teal
+                Priority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        PreviewCell(repeatLabel(row.repeatType), COL_REPEAT, Teal)
+        PreviewCell(row.note.orEmpty(), COL_NOTE, null)
+    }
+}
+
+@Composable
+private fun PreviewCell(text: String, width: androidx.compose.ui.unit.Dp, color: Color?) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        maxLines = 1,
+        color = color ?: MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.width(width).padding(horizontal = 4.dp),
+    )
+}
+
+private fun priorityLabel(priority: Priority): String = when (priority) {
+    Priority.HIGH -> "高"
+    Priority.MEDIUM -> "中"
+    Priority.LOW -> "低"
+}
+
+private fun repeatLabel(repeat: RepeatType): String = when (repeat) {
+    RepeatType.NONE -> "不重复"
+    RepeatType.DAILY -> "每天"
+    RepeatType.WEEKLY -> "每周"
+    RepeatType.MONTHLY -> "每月"
+    RepeatType.CUSTOM -> "自定义"
+}
 
 @Composable
 private fun HeaderRow() {

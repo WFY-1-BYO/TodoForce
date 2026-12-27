@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -167,6 +168,12 @@ fun AppRoot() {
                     state = importState,
                     isPad = isPad,
                     onTextChange = importVm::updateText,
+                    onFilePicked = { uri, name ->
+                        val resolver = context.applicationContext.contentResolver
+                        importVm.loadFromFile(name) {
+                            resolver.openInputStream(uri)?.use { it.readBytes() }
+                        }
+                    },
                     onLooseChange = importVm::setLooseMode,
                     onToggleRow = importVm::toggleRow,
                     onToggleAll = importVm::toggleAll,
@@ -179,6 +186,13 @@ fun AppRoot() {
                     onCommit = {
                         importVm.commit { count ->
                             if (count > 0) {
+                                val unscheduled = importVm.state.value.committedUnscheduled
+                                val tip = if (unscheduled > 0) {
+                                    "已入库 $count 项，其中 $unscheduled 项无日期，已放入「待安排」"
+                                } else {
+                                    "已入库 $count 项，提醒已注册"
+                                }
+                                Toast.makeText(context, tip, Toast.LENGTH_LONG).show()
                                 showImport = false
                                 tab = Tab.TODAY
                             }
