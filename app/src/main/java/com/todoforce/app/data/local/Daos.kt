@@ -55,8 +55,8 @@ interface TodoDao {
     @Query("DELETE FROM todo_items WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("UPDATE todo_items SET status = :status, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateStatus(id: String, status: TodoStatus, updatedAt: Long)
+    @Query("UPDATE todo_items SET status = :status, completedAt = :completedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateStatus(id: String, status: TodoStatus, updatedAt: Long, completedAt: Long?)
 
     @Query("SELECT COUNT(*) FROM todo_items")
     suspend fun count(): Int

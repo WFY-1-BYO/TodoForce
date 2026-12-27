@@ -22,12 +22,14 @@ data class CountdownItem(val item: TodoItem, val days: Long?)
 data class TodayUiState(
     val date: LocalDate = LocalDate.now(),
     val todos: List<TodoItem> = emptyList(),
+    val completed: List<TodoItem> = emptyList(),
+    val undated: List<TodoItem> = emptyList(),
     val countdowns: List<CountdownItem> = emptyList(),
     val missed: List<TodoItem> = emptyList(),
     val loading: Boolean = true,
 ) {
-    val completedCount: Int get() = todos.count { it.status == TodoStatus.COMPLETED }
-    val pendingCount: Int get() = todos.count { it.status != TodoStatus.COMPLETED }
+    val completedCount: Int get() = completed.size
+    val pendingCount: Int get() = todos.size
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,19 +45,22 @@ class TodayViewModel(
             val dayItems = all.filter { item ->
                 item.date == dateString ||
                     (item.snoozeUntil != null && item.status == TodoStatus.SNOOZED)
-            }.sortedWith(
-                compareBy(
-                    { if (it.status == TodoStatus.COMPLETED) 1 else 0 },
-                    { priorityWeight(it.priority) },
-                    { it.time ?: "99:99" },
-                )
-            )
+            }
+            val pending = dayItems
+                .filter { it.status != TodoStatus.COMPLETED }
+                .sortedWith(compareBy({ priorityWeight(it.priority) }, { it.time ?: "99:99" }))
+            val completed = dayItems
+                .filter { it.status == TodoStatus.COMPLETED }
+                .sortedByDescending { it.completedAt ?: it.updatedAt }
             val countItems = countdowns
                 .map { CountdownItem(it, com.todoforce.app.domain.alarm.ReminderPlanner.daysUntil(it.date, date)) }
                 .sortedWith(compareBy({ (it.days ?: Long.MAX_VALUE) < 0 }, { it.days ?: Long.MAX_VALUE }))
             TodayUiState(
                 date = date,
-                todos = dayItems,
+                todos = pending,
+                completed = completed,
+                undated = all.filter { it.date.isNullOrBlank() && it.status != TodoStatus.COMPLETED }
+                    .sortedWith(compareBy({ priorityWeight(it.priority) }, { it.createdAt })),
                 countdowns = countItems,
                 missed = all.filter { it.status == TodoStatus.MISSED },
                 loading = false,

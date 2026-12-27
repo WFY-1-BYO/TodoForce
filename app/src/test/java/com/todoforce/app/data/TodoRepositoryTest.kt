@@ -126,12 +126,26 @@ class TodoRepositoryTest {
         repo.toggleCompleted(saved)
         val completed = repo.getById(saved.id)!!
         assertEquals(TodoStatus.COMPLETED, completed.status)
+        // F4：完成时记录 completedAt
+        assertEquals(clock.now, completed.completedAt)
         assertTrue(gateway.scheduled.isEmpty())
         assertTrue(db.reminderAlarmDao().getByTodo(saved.id).none { it.state == AlarmState.SCHEDULED })
 
         repo.toggleCompleted(completed)
         assertEquals(TodoStatus.PENDING, repo.getById(saved.id)!!.status)
+        assertNull(repo.getById(saved.id)!!.completedAt)
         assertEquals(2, gateway.scheduled.size)
+    }
+
+    @Test
+    fun `set status completed records completedAt and clears it when reopened`() = runBlocking {
+        val saved = repo.save(todo())
+        repo.setStatus(saved.id, TodoStatus.COMPLETED)
+        assertEquals(clock.now, repo.getById(saved.id)!!.completedAt)
+
+        clock.now = startMillis + 60_000
+        repo.setStatus(saved.id, TodoStatus.PENDING)
+        assertNull(repo.getById(saved.id)!!.completedAt)
     }
 
     @Test

@@ -99,6 +99,8 @@ data class TodoItem(
     val source: TodoSource = TodoSource.MANUAL,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    /** 完成时间戳（毫秒）；取消勾选时清空。用于“今日完成”记录与统计。 */
+    val completedAt: Long? = null,
     val snoozeUntil: Long? = null,
     /** 是否因重启/杀进程而“错过补响”。 */
     val missedRecall: Boolean = false,

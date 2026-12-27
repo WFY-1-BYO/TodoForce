@@ -223,9 +223,13 @@ private fun TodayLists(
     if (twoColumn) {
         Row(modifier.fillMaxSize()) {
             Column(Modifier.weight(1f)) {
-                SectionTitle("今日待办", "${state.pendingCount} 项")
-                Spacer(Modifier.height(8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        Column {
+                            SectionTitle("今日待办", "${state.pendingCount} 项")
+                            PriorityLegend()
+                        }
+                    }
                     items(state.todos, key = { it.id }) { item ->
                         TodoCard(
                             item = item,
@@ -236,6 +240,21 @@ private fun TodayLists(
                     }
                     if (state.todos.isEmpty()) {
                         item { EmptyHint("今天还没有待办，点右上角新建或导入") }
+                    }
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        SectionTitle("已完成", "今日完成 ${state.completedCount} 项")
+                    }
+                    items(state.completed, key = { it.id }) { item ->
+                        TodoCard(
+                            item = item,
+                            isToday = item.date == today.toString(),
+                            onToggle = onToggleTodo,
+                            onDelete = onDeleteTodo,
+                        )
+                    }
+                    if (state.completed.isEmpty()) {
+                        item { CompletedHint() }
                     }
                 }
             }
@@ -253,7 +272,8 @@ private fun TodayLists(
         }
     } else {
         Column(modifier) {
-            SectionTitle("今日待办", "${state.pendingCount} 项 / 已完成 ${state.completedCount}")
+            SectionTitle("今日待办", "${state.pendingCount} 项")
+            PriorityLegend()
             Spacer(Modifier.height(8.dp))
             state.todos.forEach { item ->
                 TodoCard(
@@ -266,7 +286,24 @@ private fun TodayLists(
             }
             if (state.todos.isEmpty()) {
                 EmptyHint("今天还没有待办，点右上角新建或导入")
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            SectionTitle("已完成", "今日完成 ${state.completedCount} 项")
+            Spacer(Modifier.height(8.dp))
+            if (state.completed.isEmpty()) {
+                CompletedHint()
+                Spacer(Modifier.height(12.dp))
+            } else {
+                state.completed.forEach { item ->
+                    TodoCard(
+                        item = item,
+                        isToday = item.date == today.toString(),
+                        onToggle = onToggleTodo,
+                        onDelete = onDeleteTodo,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
             }
             Spacer(Modifier.height(6.dp))
             SectionTitle("倒数日", "按剩余天数升序")
@@ -282,6 +319,29 @@ private fun TodayLists(
         }
     }
 }
+
+/** F5：优先级含义说明，新建页与列表使用同一套文案。 */
+@Composable
+private fun PriorityLegend() {
+    Text(
+        text = PRIORITY_LEGEND,
+        fontSize = 10.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 2.dp).testTag("priority_legend"),
+    )
+}
+
+@Composable
+private fun CompletedHint() {
+    Text(
+        text = "还没有完成项，勾选待办后会进入这里并记录完成时间",
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** 优先级说明文案（新建模态与今日列表共用）。 */
+const val PRIORITY_LEGEND = "优先级：高 = 最优先 · 中 = 默认 · 低 = 有空再做"
 
 @Composable
 private fun SectionTitle(title: String, subtitle: String) {
@@ -326,6 +386,15 @@ fun TodoCard(
                     Text(timeLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
                     PriorityTag(item.priority)
+                    if (done && item.completedAt != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "完成于 ${completionTimeLabel(item.completedAt)}",
+                            fontSize = 10.sp,
+                            color = Teal,
+                            modifier = Modifier.testTag("completed_at_${item.title}"),
+                        )
+                    }
                     if (item.status == TodoStatus.MISSED) {
                         Spacer(Modifier.width(8.dp))
                         Text("错过补响", fontSize = 10.sp, color = Coral)
@@ -362,6 +431,13 @@ private fun PriorityTag(priority: Priority) {
         Text(text, fontSize = 10.sp, color = color)
     }
 }
+
+/** 完成时间展示：HH:mm（同一天）。 */
+private fun completionTimeLabel(completedAt: Long): String =
+    java.time.Instant.ofEpochMilli(completedAt)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalTime()
+        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
 
 @Composable
 fun CountdownCard(item: CountdownItem) {

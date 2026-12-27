@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -41,6 +44,7 @@ import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
 import com.todoforce.app.ui.components.ChipPill
+import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -64,6 +68,7 @@ fun NewTodoDialog(
     var repeat by remember { mutableStateOf(RepeatType.NONE) }
     var note by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf(Priority.MEDIUM) }
+    var showOffsetDialog by remember { mutableStateOf(false) }
 
     val categories = listOf(
         TodoCategory.REMINDER to "提醒",
@@ -164,6 +169,12 @@ fun NewTodoDialog(
                         .forEach { (minutes, label) ->
                             ChipPill(label, offset == minutes, { offset = minutes })
                         }
+                    // F3：任意 1-1440 分钟的提前量
+                    ChipPill(
+                        text = if (offset in PRESET_OFFSETS) "自定义" else "提前${offset}分钟",
+                        selected = offset !in PRESET_OFFSETS,
+                        onClick = { showOffsetDialog = true },
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
 
@@ -188,6 +199,12 @@ fun NewTodoDialog(
                         ChipPill(label, priority == value, { priority = value })
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "高 = 最优先（先做）· 中 = 默认 · 低 = 有空再做",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(10.dp))
 
                 OutlinedTextField(
@@ -225,6 +242,62 @@ fun NewTodoDialog(
             }
         }
     }
+
+    if (showOffsetDialog) {
+        CustomOffsetDialog(
+            current = offset,
+            onDismiss = { showOffsetDialog = false },
+            onConfirm = {
+                offset = it
+                showOffsetDialog = false
+            },
+        )
+    }
+}
+
+/** 预设提前量，其余值视为「自定义」。 */
+private val PRESET_OFFSETS = listOf(0, 5, 15, 30, 60)
+
+/** F3：自定义提前分钟（1–1440）。 */
+@Composable
+private fun CustomOffsetDialog(
+    current: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf(current.coerceIn(1, 1440).toString()) }
+    val value = text.toIntOrNull()
+    val valid = value != null && value in 1..1440
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自定义提前时间", fontSize = 16.sp) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { input -> text = input.filter { it.isDigit() }.take(4) },
+                    label = { Text("提前分钟数") },
+                    singleLine = true,
+                    isError = !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("custom_offset_input"),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (valid) "将在任务时间前 $value 分钟响铃" else "请输入 1 - 1440 之间的整数",
+                    fontSize = 11.sp,
+                    color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else Coral,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (valid && value != null) onConfirm(value) },
+                enabled = valid,
+            ) { Text("确定", color = Teal) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable

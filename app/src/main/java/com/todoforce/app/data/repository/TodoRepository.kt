@@ -58,23 +58,34 @@ class TodoRepository(
     }
 
     suspend fun setStatus(id: String, status: TodoStatus) {
-        todoDao.updateStatus(id, status, clock.nowMillis())
+        val now = clock.nowMillis()
+        todoDao.updateStatus(
+            id = id,
+            status = status,
+            updatedAt = now,
+            completedAt = if (status == TodoStatus.COMPLETED) now else null,
+        )
         if (status == TodoStatus.COMPLETED) {
             coordinator.cancelScheduled(id)
         }
     }
 
-    /** 勾选/取消勾选。 */
+    /** 勾选/取消勾选：完成时记录 completedAt，取消时清空并重新注册提醒。 */
     suspend fun toggleCompleted(item: TodoItem) {
         if (item.status == TodoStatus.COMPLETED) {
             val restored = item.copy(
                 status = TodoStatus.PENDING,
+                completedAt = null,
                 updatedAt = clock.nowMillis(),
             )
             todoDao.upsert(restored)
             coordinator.scheduleFor(restored)
         } else {
-            val completed = item.copy(status = TodoStatus.COMPLETED, updatedAt = clock.nowMillis())
+            val completed = item.copy(
+                status = TodoStatus.COMPLETED,
+                completedAt = clock.nowMillis(),
+                updatedAt = clock.nowMillis(),
+            )
             todoDao.upsert(completed)
             coordinator.cancelScheduled(completed.id)
         }
