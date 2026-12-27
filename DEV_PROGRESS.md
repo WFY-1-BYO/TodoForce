@@ -57,6 +57,27 @@
 | --- | --- | --- |
 | F14 | 版本号 1.1 / versionCode 2、README/V1.1 说明、Release 资产、回归全量测试 | `./gradlew testDebugUnitTest assembleRelease` 通过；GitHub Release `v1.1.0` 含 APK |
 
+### 修复执行记录（分支 `release/v1.1`）
+
+| ID | 状态 | 提交 | 测试 |
+| --- | --- | --- | --- |
+| F1 | ✅ | `ee1eda4` | TodayScreenTest 回归 |
+| F2 | ✅ | `ee1eda4` | CalendarViewModelTest 5 项 |
+| F3 | ✅ | `90d0a98` | 编译 + 模态交互 |
+| F4 | ✅ | `90d0a98` | TodoRepositoryTest / TodayViewModelTest |
+| F5 | ✅ | `90d0a98` | TodayScreenTest |
+| F6 | ✅ | `8da86a4` | FocusTimerTest 11 项 |
+| F7 | ✅ | `8da86a4` | FocusTimerTest syncRemaining 用例 |
+| F8 | ✅ | `7cce10c` | RingRouteTest 3 项 |
+| F9 | ✅ | `7cce10c` | ReminderScreenTest 2 项 |
+| F10 | ✅ | `d29028a` | SettingsScreenTest / SettingsViewModelTest |
+| F11 | ✅ | `abb4e46` | ImportFileGuardTest 7 项 |
+| F12 | ✅ | `abb4e46` | ImportViewModelTest 9 项 |
+| F13 | ✅ | `44d2075` | TodayScreenTest 3 项 |
+| F14 | ✅ | 见 Release `v1.1.0` | 全量 89 项通过 + signed release APK |
+
+> 版本隔离：`main` 与 tag `v1.0.0` 保持 V1.0 原样；以上改动仅在 `release/v1.1`。V1.2 的反馈不在此分支处理。
+
 ---
 
 ## 1. 任务队列状态总览
