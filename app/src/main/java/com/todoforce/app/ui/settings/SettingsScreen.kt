@@ -41,7 +41,7 @@ import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.ui.theme.WeekendRed
 
 /** 单项设置的系统页操作说明（F10：先讲步骤，再跳转）。 */
-private data class SettingGuide(val title: String, val steps: List<String>, val action: String)
+private data class SettingGuide(val title: String, val steps: List<String>)
 
 private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
     "notification" to SettingGuide(
@@ -51,7 +51,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "打开「允许通知」开关",
             "返回本页点「刷新状态」确认已开启",
         ),
-        action = "去通知设置",
     ),
     "exact_alarm" to SettingGuide(
         title = "允许精确闹钟",
@@ -60,7 +59,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "打开「允许设定闹钟和提醒」",
             "返回本页刷新，状态变为已允许",
         ),
-        action = "去开启",
     ),
     "fullscreen" to SettingGuide(
         title = "允许全屏通知",
@@ -69,7 +67,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "打开「允许全屏通知」开关",
             "锁屏时即可直接全屏弹提醒",
         ),
-        action = "去开启",
     ),
     "overlay" to SettingGuide(
         title = "允许后台弹出界面",
@@ -78,7 +75,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "打开开关并确认弹窗",
             "提升锁屏/后台拉起全屏的成功率",
         ),
-        action = "去开启",
     ),
     "battery" to SettingGuide(
         title = "加入电池优化白名单",
@@ -87,7 +83,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "选择「允许」或「不优化」TodoForce",
             "避免后台被系统清理导致漏响",
         ),
-        action = "去设置",
     ),
     "autostart" to SettingGuide(
         title = "允许自启动 / 关联启动（vivo）",
@@ -97,7 +92,6 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "若跳到了应用详情页：进入「权限」→「自启动」手动允许",
             "最近任务里下拉锁定卡片，避免被一键清理",
         ),
-        action = "去设置",
     ),
 )
 
@@ -257,7 +251,7 @@ fun SettingsScreen(
                         onOpenSetting(key)
                     },
                     modifier = Modifier.testTag("guide_confirm"),
-                ) { Text(guide?.action ?: "去设置", color = Teal) }
+                ) { Text("去系统设置", color = Teal) }
             },
             dismissButton = { TextButton(onClick = { guideKey = null }) { Text("取消") } },
         )

@@ -2,6 +2,7 @@ package com.todoforce.app.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -44,6 +45,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -107,6 +112,8 @@ fun AppRoot() {
     var showNewTodo by remember { mutableStateOf(false) }
     var editingTodo by remember { mutableStateOf<com.todoforce.app.data.model.TodoItem?>(null) }
     var showImport by remember { mutableStateOf(false) }
+    // G5：去厂商自启动页后，返回时标记为已确认
+    var awaitingAutostartReturn by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val todayVm: TodayViewModel = viewModel(
@@ -122,7 +129,11 @@ fun AppRoot() {
         factory = viewModelFactory { initializer { ImportViewModel(container.todoRepository) } }
     )
     val settingsVm: SettingsViewModel = viewModel(
-        factory = viewModelFactory { initializer { SettingsViewModel(context.applicationContext, container.todoRepository) } }
+        factory = viewModelFactory {
+            initializer {
+                SettingsViewModel(context.applicationContext, container.todoRepository, container.settingsRepository)
+            }
+        }
     )
 
     val todayState by todayVm.uiState.collectAsStateWithLifecycle()
@@ -133,6 +144,11 @@ fun AppRoot() {
     val userSettings by container.settingsRepository.settings.collectAsStateWithLifecycle(
         initialValue = UserSettings()
     )
+
+    // G5：偏好里的自启动确认状态同步给设置页（重启后仍保持）
+    LaunchedEffect(userSettings.autostartConfirmed) {
+        settingsVm.setAutostartConfirmed(userSettings.autostartConfirmed)
+    }
 
     // 通知权限（Android 13+）
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -261,21 +277,43 @@ fun AppRoot() {
 
             Tab.SETTINGS -> {
                 LaunchedEffect(tab) { settingsVm.refresh() }
+                // G5：从系统设置页返回（ON_RESUME）自动刷新，无需手动点「刷新状态」
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            if (awaitingAutostartReturn) {
+                                awaitingAutostartReturn = false
+                                settingsVm.confirmAutostart()
+                            }
+                            settingsVm.refresh()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
                 SettingsScreen(
                     state = settingsState,
                     isPad = isPad,
                     onRefresh = settingsVm::refresh,
                     onOpenSetting = { key ->
-                        // F10：按顺序尝试厂商页 → 应用详情页，全部失败时提示手动设置
+                        // G4：不做 resolveActivity 预检（Android 11+ 包可见性会误判为 null、导致只弹窗不跳转），
+                        // 直接 startActivity，捕获异常后按顺序回退下一个系统页
                         var opened = false
                         for (intent in settingsVm.settingsIntents(key)) {
-                            if (intent.resolveActivity(context.packageManager) == null) continue
-                            if (runCatching { context.startActivity(intent) }.isSuccess) {
+                            try {
+                                context.startActivity(intent)
                                 opened = true
                                 break
+                            } catch (e: ActivityNotFoundException) {
+                                // 本机型没有该页面，继续尝试下一个
+                            } catch (e: SecurityException) {
+                                // 页面存在但无权打开，继续回退
                             }
                         }
-                        if (!opened) {
+                        if (opened) {
+                            if (key == "autostart") awaitingAutostartReturn = true
+                        } else {
                             Toast.makeText(context, "未找到对应系统页面，请在系统设置中手动开启", Toast.LENGTH_LONG).show()
                         }
                     },

@@ -18,6 +18,8 @@ data class UserSettings(
     val vibrateOnRing: Boolean = true,
     val rampVolume: Boolean = true,
     val onboardingDone: Boolean = false,
+    /** G5：用户在厂商自启动页手动确认过（系统无 API 可校验，只能由用户返回后标记）。 */
+    val autostartConfirmed: Boolean = false,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -31,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val VIBRATE = booleanPreferencesKey("vibrate_on_ring")
         val RAMP = booleanPreferencesKey("ramp_volume")
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
+        val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -41,6 +44,7 @@ class SettingsRepository(private val context: Context) {
             vibrateOnRing = prefs[Keys.VIBRATE] ?: true,
             rampVolume = prefs[Keys.RAMP] ?: true,
             onboardingDone = prefs[Keys.ONBOARDED] ?: false,
+            autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
         )
     }
 
@@ -66,5 +70,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setOnboardingDone(done: Boolean) {
         context.settingsDataStore.edit { it[Keys.ONBOARDED] = done }
+    }
+
+    suspend fun setAutostartConfirmed(confirmed: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTOSTART_CONFIRMED] = confirmed }
     }
 }

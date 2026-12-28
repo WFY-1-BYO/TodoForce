@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.todoforce.app.alarm.ReminderSession
 import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.data.prefs.SettingsRepository
 import com.todoforce.app.data.repository.TodoRepository
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -42,13 +43,29 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val context: Context,
     private val repo: TodoRepository,
+    private val settingsRepo: SettingsRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
+    /** G5：厂商自启动无系统 API，只能记录用户「已去系统页确认」。 */
+    private var autostartConfirmed = false
+
     init {
         refresh()
+    }
+
+    /** G5：由外部（已订阅偏好流的调用方）推送自启动确认状态，变化时立即重建列表。 */
+    fun setAutostartConfirmed(confirmed: Boolean) {
+        if (autostartConfirmed == confirmed) return
+        autostartConfirmed = confirmed
+        refresh()
+    }
+
+    /** G5：从厂商自启动页返回后标记为已确认，待设置数立即变化。 */
+    fun confirmAutostart() {
+        viewModelScope.launch { settingsRepo.setAutostartConfirmed(true) }
     }
 
     fun refresh() {
@@ -68,7 +85,7 @@ class SettingsViewModel(
         val fullScreen = fullScreenIntentAllowed()
         val overlay = Settings.canDrawOverlays(context)
         val battery = batteryIgnored()
-        val autoStart = false // 系统无标准 API，需厂商引导
+        val autoStart = autostartConfirmed
         val fgs = ReminderSession.active.value
         return listOf(
             ReliabilityItem(
@@ -104,9 +121,13 @@ class SettingsViewModel(
             ReliabilityItem(
                 key = "autostart",
                 title = "自启动 / 关联启动",
-                description = "vivo 需在应用管理手动允许（系统无 API）",
+                description = if (autoStart) {
+                    "已按引导在系统页开启（系统无 API 可校验）"
+                } else {
+                    "vivo 需在应用管理手动允许（系统无 API）"
+                },
                 granted = autoStart,
-                actionLabel = "查看引导",
+                actionLabel = if (autoStart) "再次设置" else "查看引导",
             ),
             ReliabilityItem(
                 key = "fgs",
