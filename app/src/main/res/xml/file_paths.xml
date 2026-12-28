@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- N1：拍照识别时给系统相机写入临时文件的目录 -->
+    <cache-path
+        name="ocr_cache"
+        path="ocr/" />
+</paths>

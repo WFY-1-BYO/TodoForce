@@ -84,6 +84,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- N1：拍照识别时把照片写到应用缓存，再由本地 ML Kit 识别 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- N3 桌面小组件：今日待办 + 倒数日，勾选完成走广播 -->
         <receiver
             android:name=".widget.TodayWidgetProvider"

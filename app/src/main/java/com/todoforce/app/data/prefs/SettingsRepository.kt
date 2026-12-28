@@ -23,6 +23,10 @@ data class UserSettings(
     val autostartConfirmed: Boolean = false,
     /** H3：用户自己维护的「常用提前量」（分钟），首次为空，不再预设 5/15/30/60。 */
     val customOffsets: List<Int> = emptyList(),
+    /** N1：可选的外部 AI（OpenAI 兼容接口），留空即只用本地 OCR。 */
+    val aiBaseUrl: String = "",
+    val aiApiKey: String = "",
+    val aiModel: String = "",
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -38,6 +42,9 @@ class SettingsRepository(private val context: Context) {
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
         val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
         val CUSTOM_OFFSETS = stringPreferencesKey("custom_offsets")
+        val AI_BASE_URL = stringPreferencesKey("ai_base_url")
+        val AI_API_KEY = stringPreferencesKey("ai_api_key")
+        val AI_MODEL = stringPreferencesKey("ai_model")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -50,6 +57,9 @@ class SettingsRepository(private val context: Context) {
             onboardingDone = prefs[Keys.ONBOARDED] ?: false,
             autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
             customOffsets = decodeOffsets(prefs[Keys.CUSTOM_OFFSETS]),
+            aiBaseUrl = prefs[Keys.AI_BASE_URL].orEmpty(),
+            aiApiKey = prefs[Keys.AI_API_KEY].orEmpty(),
+            aiModel = prefs[Keys.AI_MODEL].orEmpty(),
         )
     }
 
@@ -100,8 +110,16 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    private fun decodeOffsets(raw: String?): List<Int> =
-        raw?.split(",")?.mapNotNull { it.trim().toIntOrNull()?.takeIf { v -> v in 1..1440 } }
+    /** N1：保存可选的外部 AI 配置（只存本机，不上传）。 */
+    suspend fun setAiConfig(baseUrl: String, apiKey: String, model: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.AI_BASE_URL] = baseUrl.trim()
+            prefs[Keys.AI_API_KEY] = apiKey.trim()
+            prefs[Keys.AI_MODEL] = model.trim()
+        }
+    }
+
+    private fun decodeOffsets(raw: String?): List<Int> =        raw?.split(",")?.mapNotNull { it.trim().toIntOrNull()?.takeIf { v -> v in 1..1440 } }
             ?.distinct()
             ?.sorted()
             ?: emptyList()

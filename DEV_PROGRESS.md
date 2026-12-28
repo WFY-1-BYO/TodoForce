@@ -52,6 +52,7 @@
 | H3 | ✅ | 提醒方式只留「任务发生时」+ 用户自建常用提前量（DataStore `custom_offsets`，首装为空，可增删）；重复新增「自定义」：每隔 N 天/周/月 + 星期多选 + 结束日期，`RepeatRule.unit` 落库；`ReminderPlanner.nextOccurrence` 支持 CUSTOM 并新增 `describeRepeat` 中文预览 |
 | N3 | ✅ | `TodayWidgetProvider` + `RemoteViews`（今日待办 ≤5 条 + 今日完成数 + 最近倒数日）；点标题进 App、点 ○ 走 `ACTION_TOGGLE` 广播完成并即时刷新；`WidgetData` 纯函数快照单测覆盖排序/上限/倒数日 |
 | N4 | ✅ | `QuickAddParser` 纯规则中文解析（相对日期/周几/月日/N天后、上午下午点分/半刻/冒号、每天/每周一三五/每隔N天周月、提前N分钟、重要/不急），未给日期默认今天、时间已过顺延明天；今日页新增「一句话添加」入口 + 实时预览弹窗；18 条句式单测 |
+| N1 | ✅ | 导入页新增「拍照识别 / 相册识别」：ML Kit `text-recognition-chinese:16.0.0`（bundled，离线，飞行模式可用）→ 文本 → 宽松模式自动断句清洗 → 草稿核对入库；相机走 FileProvider 缓存，相册走 Photo Picker，均无需存储/CAMERA 权限；可选外部 AI（OpenAI 兼容，`OcrAiEnhancer` + 设置页三项配置，Key 只存本机）把原文整理成规范 6 列 |
 
 ### 技术约束与已知影响
 

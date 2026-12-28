@@ -81,6 +81,8 @@ fun ImportScreen(
     onEditPriority: (Int, Priority) -> Unit,
     onEditRepeat: (Int, RepeatType) -> Unit,
     onCommit: () -> Unit,
+    onOcrImages: (List<Uri>) -> Unit = {},
+    onAiEnhance: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -91,6 +93,30 @@ fun ImportScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         onFilePicked(uri, queryDisplayName(context, uri))
+    }
+
+    // N1：拍照识别（系统相机，无需 CAMERA 权限）
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) onOcrImages(listOf(uri))
+    }
+    // N1：相册识别（Photo Picker，无需存储权限）
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(3)
+    ) { uris -> if (uris.isNotEmpty()) onOcrImages(uris) }
+
+    val takePhoto: () -> Unit = {
+        val uri = createCameraUri(context)
+        cameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+    val pickPhoto: () -> Unit = {
+        galleryLauncher.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                ActivityResultContracts.PickVisualMedia.ImageOnly
+            )
+        )
     }
 
     Column(
@@ -128,6 +154,9 @@ fun ImportScreen(
                         onPaste = { showPaste = true },
                         onLooseChange = onLooseChange,
                         onTextChange = onTextChange,
+                        onTakePhoto = takePhoto,
+                        onPickPhoto = pickPhoto,
+                        onAiEnhance = onAiEnhance,
                     )
                 }
                 Spacer(Modifier.width(20.dp))
@@ -155,6 +184,9 @@ fun ImportScreen(
                     onPaste = { showPaste = true },
                     onLooseChange = onLooseChange,
                     onTextChange = onTextChange,
+                    onTakePhoto = takePhoto,
+                    onPickPhoto = pickPhoto,
+                    onAiEnhance = onAiEnhance,
                 )
                 Spacer(Modifier.height(16.dp))
                 DraftPane(
@@ -205,6 +237,9 @@ private fun EntryPane(
     onPaste: () -> Unit,
     onLooseChange: (Boolean) -> Unit,
     onTextChange: (String) -> Unit,
+    onTakePhoto: () -> Unit = {},
+    onPickPhoto: () -> Unit = {},
+    onAiEnhance: () -> Unit = {},
 ) {
     var showRaw by remember { mutableStateOf(false) }
     Column {
@@ -235,6 +270,51 @@ private fun EntryPane(
                         modifier = Modifier.testTag("paste_text"),
                     ) { Text("粘贴文字", fontSize = 13.sp) }
                 }
+                Spacer(Modifier.height(8.dp))
+                // N1：图片转待办（本地离线 OCR）
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onTakePhoto,
+                        enabled = !state.ocrLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Teal.copy(alpha = 0.12f),
+                            contentColor = Teal,
+                        ),
+                        modifier = Modifier.testTag("ocr_camera"),
+                    ) { Text("拍照识别", fontSize = 13.sp) }
+                    Button(
+                        onClick = onPickPhoto,
+                        enabled = !state.ocrLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Teal.copy(alpha = 0.12f),
+                            contentColor = Teal,
+                        ),
+                        modifier = Modifier.testTag("ocr_gallery"),
+                    ) { Text("相册识别", fontSize = 13.sp) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "本地离线 OCR（中文），照片不出本机；识别后按宽松模式自动断句",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.rawText.isNotBlank() || state.aiLoading) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        onClick = onAiEnhance,
+                        enabled = !state.aiLoading,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("ai_enhance"),
+                    ) {
+                        Text(
+                            if (state.aiLoading) "AI 结构化中…" else "用外部 AI 整理成规范 6 列（可选）",
+                            fontSize = 11.sp,
+                            color = Teal,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = state.looseMode, onCheckedChange = onLooseChange)
@@ -251,6 +331,15 @@ private fun EntryPane(
                 if (state.loading) {
                     Spacer(Modifier.height(8.dp))
                     Text("正在读取文件…", fontSize = 11.sp, color = Teal, modifier = Modifier.testTag("import_loading"))
+                }
+                if (state.ocrLoading) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "正在本地识别 ${state.ocrImageCount} 张图片…",
+                        fontSize = 11.sp,
+                        color = Teal,
+                        modifier = Modifier.testTag("ocr_loading"),
+                    )
                 }
                 if (state.fileError != null) {
                     Spacer(Modifier.height(8.dp))
@@ -659,4 +748,15 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
             if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
         }
     }.getOrNull() ?: uri.lastPathSegment ?: "导入文件"
+}
+
+/** N1：给系统相机准备一个可写的缓存文件 Uri（FileProvider）。 */
+private fun createCameraUri(context: Context): Uri {
+    val dir = java.io.File(context.cacheDir, "ocr").apply { mkdirs() }
+    val file = java.io.File(dir, "ocr_${System.currentTimeMillis()}.jpg")
+    return androidx.core.content.FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
 }

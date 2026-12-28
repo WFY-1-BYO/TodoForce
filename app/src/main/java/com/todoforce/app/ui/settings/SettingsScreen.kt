@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.todoforce.app.ui.components.SoftCard
@@ -106,6 +109,10 @@ fun SettingsScreen(
     onOpenSetting: (String) -> Unit,
     onTestReminder: () -> Unit,
     onTestFullScreen: () -> Unit,
+    aiBaseUrl: String = "",
+    aiApiKey: String = "",
+    aiModel: String = "",
+    onSaveAi: (String, String, String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -231,6 +238,27 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(16.dp))
 
+        // N1：可选的外部 AI（本地 OCR 已离线可用，这里只是增强）
+        SoftCard(Modifier.fillMaxWidth()) {
+            Column {
+                Text("外部 AI 结构化（可选）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "本地中文 OCR 已可离线识别；若需要更强的整理能力，可填 OpenAI 兼容接口。密钥只保存在本机。",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                AiConfigFields(
+                    baseUrl = aiBaseUrl,
+                    apiKey = aiApiKey,
+                    model = aiModel,
+                    onSave = onSaveAi,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
         SoftCard(Modifier.fillMaxWidth()) {
             Column {
                 Text("关于", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -279,9 +307,55 @@ fun SettingsScreen(
     }
 }
 
+/** N1：外部 AI 三项配置（地址 / 密钥 / 模型），保存后立即生效。 */
 @Composable
-private fun ReliabilityRow(item: ReliabilityItem, onOpenSetting: (String) -> Unit) {
-    SoftCard(Modifier.fillMaxWidth()) {
+private fun AiConfigFields(
+    baseUrl: String,
+    apiKey: String,
+    model: String,
+    onSave: (String, String, String) -> Unit,
+) {
+    var url by remember(baseUrl) { mutableStateOf(baseUrl) }
+    var key by remember(apiKey) { mutableStateOf(apiKey) }
+    var modelName by remember(model) { mutableStateOf(model) }
+    Column {
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text("接口地址") },
+            placeholder = { Text("https://api.openai.com/v1") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ai_base_url"),
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it },
+            label = { Text("API Key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth().testTag("ai_api_key"),
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = modelName,
+            onValueChange = { modelName = it },
+            label = { Text("模型") },
+            placeholder = { Text("gpt-4o-mini") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ai_model"),
+        )
+        Spacer(Modifier.height(6.dp))
+        TextButton(
+            onClick = { onSave(url, key, modelName) },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+            modifier = Modifier.testTag("ai_save"),
+        ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+    }
+}
+
+@Composable
+private fun ReliabilityRow(item: ReliabilityItem, onOpenSetting: (String) -> Unit) {    SoftCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier

@@ -75,6 +75,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.todoforce.app.TodoForceApp
 import com.todoforce.app.alarm.ReminderService
 import com.todoforce.app.data.prefs.UserSettings
+import com.todoforce.app.domain.ocr.OcrAiEnhancer
+import com.todoforce.app.domain.ocr.OcrEngine
 import com.todoforce.app.ui.calendar.CalendarScreen
 import com.todoforce.app.ui.calendar.CalendarViewModel
 import com.todoforce.app.ui.focus.FocusScreen
@@ -148,7 +150,15 @@ fun AppRoot() {
         factory = viewModelFactory { initializer { FocusViewModel(container.focusRepository) } }
     )
     val importVm: ImportViewModel = viewModel(
-        factory = viewModelFactory { initializer { ImportViewModel(container.todoRepository) } }
+        factory = viewModelFactory {
+            initializer {
+                ImportViewModel(
+                    container.todoRepository,
+                    OcrEngine(context.applicationContext),
+                    OcrAiEnhancer(container.settingsRepository),
+                )
+            }
+        }
     )
     val settingsVm: SettingsViewModel = viewModel(
         factory = viewModelFactory {
@@ -222,8 +232,9 @@ fun AppRoot() {
                     onEditNote = importVm::editNote,
                     onEditPriority = importVm::editPriority,
                     onEditRepeat = importVm::editRepeat,
-                    onCommit = {
-                        importVm.commit { count ->
+                    onOcrImages = importVm::recognizeImages,
+                    onAiEnhance = importVm::enhanceWithAi,
+                    onCommit = {                        importVm.commit { count ->
                             if (count > 0) {
                                 val unscheduled = importVm.state.value.committedUnscheduled
                                 val tip = if (unscheduled > 0) {
@@ -342,6 +353,13 @@ fun AppRoot() {
                     },
                     onTestReminder = { settingsVm.scheduleTestReminder() },
                     onTestFullScreen = { settingsVm.testFullScreenNow() },
+                    aiBaseUrl = userSettings.aiBaseUrl,
+                    aiApiKey = userSettings.aiApiKey,
+                    aiModel = userSettings.aiModel,
+                    onSaveAi = { base, key, model ->
+                        scope.launch { container.settingsRepository.setAiConfig(base, key, model) }
+                        Toast.makeText(context, "AI 配置已保存（仅存本机）", Toast.LENGTH_SHORT).show()
+                    },
                     modifier = mod,
                 )
             }

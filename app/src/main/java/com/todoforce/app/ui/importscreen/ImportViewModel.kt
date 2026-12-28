@@ -2,6 +2,7 @@ package com.todoforce.app.ui.importscreen
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.data.model.TodoCategory
@@ -12,6 +13,8 @@ import com.todoforce.app.domain.importfile.ImportFileGuard
 import com.todoforce.app.domain.importfile.ParseResult
 import com.todoforce.app.domain.importfile.ParsedTodo
 import com.todoforce.app.domain.importfile.TodoImportParser
+import com.todoforce.app.domain.ocr.OcrAiEnhancer
+import com.todoforce.app.domain.ocr.OcrEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +62,11 @@ data class ImportUiState(
     val committedUnscheduled: Int = 0,
     val loading: Boolean = false,
     val fileError: String? = null,
+    /** N1：本地 OCR 识别中（拍照/相册转文字）。 */
+    val ocrLoading: Boolean = false,
+    val ocrImageCount: Int = 0,
+    /** N1：外部 AI 结构化中（可选能力）。 */
+    val aiLoading: Boolean = false,
 ) {
     val selectedCount: Int get() = rows.count { it.selected && it.valid }
     val invalidCount: Int get() = rows.count { !it.valid }
@@ -67,6 +75,8 @@ data class ImportUiState(
 
 class ImportViewModel(
     private val repo: TodoRepository,
+    private val ocr: OcrEngine? = null,
+    private val ai: OcrAiEnhancer? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -134,6 +144,76 @@ class ImportViewModel(
     fun setLooseMode(enabled: Boolean) {
         _state.value = _state.value.copy(looseMode = enabled, committedCount = null)
         reparse()
+    }
+
+    /**
+     * N1：本地 OCR 图片转待办。
+     * 逐张识别（离线 ML Kit 中文）→ 合并文本 → 走「宽松模式」自动断句与清洗 → 生成草稿。
+     */
+    fun recognizeImages(uris: List<Uri>) {
+        val engine = ocr
+        if (uris.isEmpty()) return
+        if (engine == null) {
+            _state.value = _state.value.copy(fileError = "当前设备不支持本地 OCR")
+            return
+        }
+        if (_state.value.ocrLoading) return
+        _state.value = _state.value.copy(
+            ocrLoading = true,
+            ocrImageCount = uris.size,
+            fileError = null,
+            committedCount = null,
+        )
+        viewModelScope.launch {
+            val texts = withContext(io) {
+                uris.map { uri -> runCatching { engine.recognize(uri) }.getOrDefault("") }
+            }
+            val joined = texts.filter { it.isNotBlank() }.joinToString("\n")
+            if (joined.isBlank()) {
+                _state.value = _state.value.copy(
+                    ocrLoading = false,
+                    fileError = "没有识别到文字，请换一张更清晰、光线更均匀的图片",
+                )
+                return@launch
+            }
+            _state.value = _state.value.copy(
+                ocrLoading = false,
+                fileName = if (uris.size > 1) "${uris.size} 张图片识别结果" else "拍照识别结果",
+                rawText = joined,
+                looseMode = true,
+                fileError = null,
+            )
+            reparse()
+        }
+    }
+
+    /**
+     * N1 可选：把当前文本交给外部 AI 整理成六列规范格式后再解析。
+     * 未配置接口时给出提示，本地流程不受影响。
+     */
+    fun enhanceWithAi() {
+        val enhancer = ai ?: return
+        val raw = _state.value.rawText
+        if (raw.isBlank() || _state.value.aiLoading) return
+        _state.value = _state.value.copy(aiLoading = true, fileError = null)
+        viewModelScope.launch {
+            val result = enhancer.enhance(raw)
+            if (result == null) {
+                _state.value = _state.value.copy(
+                    aiLoading = false,
+                    fileError = "外部 AI 未配置或调用失败，可继续使用本地识别结果",
+                )
+                return@launch
+            }
+            _state.value = _state.value.copy(
+                aiLoading = false,
+                rawText = result.text,
+                looseMode = false,
+                fileName = "AI 结构化结果",
+                fileError = null,
+            )
+            reparse()
+        }
     }
 
     private fun reparse() {
