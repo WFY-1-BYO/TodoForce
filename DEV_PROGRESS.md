@@ -5,7 +5,54 @@
 > minSdk 29（Android 10，覆盖 vivo S7） · targetSdk 34 · 包名 `com.todoforce.app`
 > 设备适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏） / vivo S7（强提醒端，后台保活重点）
 
-**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线（不再改动）；V1.1 全部工作在 `release/v1.1` 分支，逐项修复、逐项测试、逐项提交。
+**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0` 全部冻结；V2.1 全部工作在 `release/v2.1`。
+
+---
+
+## 0.2 V2.1 建设清单（V1 收尾反馈 + V2 新功能，2026-12-29）
+
+分支：`release/v2.1`（从 `release/v1.2` / tag `v1.2.0` 拉出）。
+用户原话要点：
+1. 到点「手机会发出铃声，但不会自动跳转到关铃声的界面」——最小闭环 Demo 已跑通，但全屏页没自动弹。
+2. 「从屏幕左端往右滑，不管什么界面都能直接退出 App」→ 要求划一次弹窗提示、再划一次才退出。
+3. 新建事项「选项太多了」：只保留最核心的自定义；提前量不要预设 5/15/30/60，改由用户自己加；循环频率要有自定义。
+4. V1 系列结束，进入 V2 系列；V2.1 在原有基础上优化 + 丰富功能，做好版本隔离。
+5. 范围确认（用户已选）：OCR 图片转待办、热点/局域网互传、桌面小组件、自然语言快速添加。
+6. OCR 方案：**本地优先 + 可选外部 AI**（默认离线 ML Kit 中文识别，设置里可选填 API 走外部模型）。
+7. 互传方案：**App 开热点 + 局域网直传**。
+8. 追加：**提供 MCP 服务，让 DeepSeek / Harness / WorkBuddy 等外部 AI 能看到用户 todo**。
+
+### 阶段一：V1 遗留修复（H1–H3）
+
+| ID | 现象 | 根因 | 修复方案 | 验收 |
+| --- | --- | --- | --- | --- |
+| H1 | 到点只有铃声，不自动弹全屏关铃页 | `ReminderService.attemptFullScreen()` 只 `startActivity` 一次且失败仅打日志；Android 10+ 后台启动 Activity 被拦，`fullScreenIntent` 仅在锁屏/息屏时自动展开 | ① `AlarmReceiver` 直接拉起 `ReminderActivity`（不经服务）② 服务内 1s/5s/15s 重试，`ReminderSession.visible` 标记页面已在前台③ 悬浮窗（`TYPE_APPLICATION_OVERLAY`）兜底全屏层，带完成/稍后按钮④ 设置页把「后台弹出界面/悬浮窗」列为必开，增加「立即测试全屏提醒」 | 亮屏后台、锁屏、息屏三种状态到点 ≤5s 弹全屏；关掉悬浮窗时有明确引导 |
+| H2 | 左滑/返回一次直接退出 App | 全局无 `BackHandler` | `AppRoot` 加返回拦截：非「今日」Tab 先回今日；在今日页第一次返回弹「再按一次退出」，2 秒内第二次才 `finish()` | 任意页面滑一次只提示，再滑一次才退出 |
+| H3 | 新建事项选项过多 | 预设 0/5/15/30/60 + 6 个分类 + 4 种重复全平铺 | ① 提醒方式只留「任务发生时」+「自定义（分钟数）」② 新增「我的常用提前量」：用户可增删（DataStore 持久化，首次为空）③ 重复补自定义：每 N 天/周/月 + 星期多选 + 结束日期④ `ReminderPlanner` 支持 `RepeatType.CUSTOM` 生成下次实例 | 首装新建页不再出现 5/15/30/60；自定义提前量可保存复用；自定义重复能算出下次时间（单测） |
+
+### 阶段二：V2.1 新功能（N1–N5）
+
+| ID | 功能 | 方案 | 验收 |
+| --- | --- | --- | --- |
+| N1 | OCR 图片转待办 | CameraX/相册取图 → **ML Kit `text-recognition-chinese:16.0.0`（bundled，离线）** → 文本 → `LooseTextCleaner` 清洗 → 现有草稿核对入库；设置里可选填外部 AI（BaseURL/Key/Model，`HttpURLConnection` 实现，不新增依赖）做结构化增强 | 打印/手写清单拍照识别出 ≥1 条草稿；飞行模式下纯本地可用 |
+| N2 | 局域网互传 + MCP | 前台服务内嵌极简 HTTP（`ServerSocket`，端口 8765）：`GET /api/todos`、`POST /api/todos`、`GET /`（网页版列表/新增）、`POST /mcp`（JSON-RPC：`initialize` / `tools/list` / `tools/call` → `list_todos`、`create_todo`）；`WifiManager.startLocalOnlyHotspot` 开热点并显示 SSID/密码/IP | 手机开热点，平板浏览器能看到待办并新增；`curl` 调 `/mcp` 的 `tools/list` 返回两个工具 |
+| N3 | 桌面小组件 | `AppWidgetProvider` + `RemoteViews`（不引入 Glance）：今日待办最多 5 条 + 倒数日；点条目进 App，完成按钮走广播更新 Room 后 `notifyAppWidgetViewDataChanged` | 桌面添加后显示今日待办；勾选完成后小部件自动刷新 |
+| N4 | 自然语言快速添加 | 纯规则解析器（相对日期：今天/明天/后天/周X/下周X；时间：下午3点/15:30/3点半；重复：每天/每周/每月；优先级：重要/紧急）→ 实时预览解析结果 → 一键生成待办；可选外部 AI 兜底 | 单测覆盖 ≥12 种句式并正确解析日期时间 |
+| N5 | MCP 服务 | 与 N2 同一 HTTP 服务，暴露 MCP 工具供外部 AI 读取/创建待办；设置页给出「如何接入」说明与地址复制 | `initialize` + `tools/list` + `tools/call(list_todos)` 全链路可用 |
+
+执行顺序：H1 → H2 → H3 → N3 → N4 → N1 → N2/N5（N2 与 N5 共用一套 HTTP 服务，一起做）。
+每项：实现 → `./gradlew testDebugUnitTest` 全绿 → 单独 commit + push → 更新本节状态。
+
+### 技术约束与已知影响
+
+- 新增依赖：`com.google.mlkit:text-recognition-chinese:16.0.0`（离线模型，APK 体积预计 +20~25MB）；构建首次需联网下载（当前环境已验证 Google Maven 可达 200）。
+- 热点：普通 App 不能直接开系统热点，改用官方 `startLocalOnlyHotspot`（API 26+），需要 `ACCESS_FINE_LOCATION` / `ACCESS_WIFI_STATE` / `CHANGE_WIFI_STATE`（Android 13+ 加 `NEARBY_WIFI_DEVICES`）。
+- 小组件用 `RemoteViews`（稳定、零新增依赖），不引入 Glance。
+- 外部 AI 与 MCP 均为可选能力：默认关闭，配置后才启用；API Key 只存本机 DataStore，不上传。
+
+### V2.1 收尾
+
+- 版本 2.1 / versionCode 4；README + 本文件更新；全量测试 + signed APK；tag `v2.1.0` + GitHub Release（资产 `TodoForce-v2.1-release.apk`）。
 
 ---
 
