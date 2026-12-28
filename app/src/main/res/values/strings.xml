@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TodoForce</string>
+    <string name="widget_name">今日待办</string>
+    <string name="widget_description">显示今日待办（最多 5 条）与最近倒数日，可直接勾选完成</string>
 </resources>

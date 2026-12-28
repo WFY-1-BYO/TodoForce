@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- N3 小组件单行：时间 + 标题 + 完成勾选框 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingBottom="3dp"
+    android:paddingTop="3dp">
+
+    <TextView
+        android:id="@+id/row_time"
+        android:layout_width="44dp"
+        android:layout_height="wrap_content"
+        android:text="全天"
+        android:textColor="#17A398"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/row_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="待办标题"
+        android:textColor="#1F2A28"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/row_check"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingBottom="2dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="2dp"
+        android:paddingTop="2dp"
+        android:text="○"
+        android:textColor="#17A398"
+        android:textSize="15sp" />
+</LinearLayout>

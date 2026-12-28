@@ -50,6 +50,7 @@
 | H1 | ✅ | `AlarmReceiver` 广播里直接 `ReminderLauncher.launch` 拉起全屏页；`ReminderService` 按 0/1/5/15s 重试，`ReminderSession.visible` 为 true 即停止；4 次仍不可见 → `ReminderOverlay` 悬浮窗兜底（完成 / 稍后10分 / 打开应用）；设置页把悬浮窗标为「必开」，新增「立即测试全屏提醒（3 秒后）」走真实闹钟广播链路 |
 | H2 | ✅ | `AppRoot` 加 `BackHandler`：导入页先退出 → 非今日 Tab 回今日 → 今日页首次返回弹「再按一次退出」，在弹窗上再返回或点「退出」才 `finish()` |
 | H3 | ✅ | 提醒方式只留「任务发生时」+ 用户自建常用提前量（DataStore `custom_offsets`，首装为空，可增删）；重复新增「自定义」：每隔 N 天/周/月 + 星期多选 + 结束日期，`RepeatRule.unit` 落库；`ReminderPlanner.nextOccurrence` 支持 CUSTOM 并新增 `describeRepeat` 中文预览 |
+| N3 | ✅ | `TodayWidgetProvider` + `RemoteViews`（今日待办 ≤5 条 + 今日完成数 + 最近倒数日）；点标题进 App、点 ○ 走 `ACTION_TOGGLE` 广播完成并即时刷新；`WidgetData` 纯函数快照单测覆盖排序/上限/倒数日 |
 
 ### 技术约束与已知影响
 
