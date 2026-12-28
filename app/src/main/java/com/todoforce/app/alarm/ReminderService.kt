@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** 响铃会话状态（供全屏 Activity 感知“已被处理”并自动关闭）。 */
 object ReminderSession {
     val active = MutableStateFlow(false)
+
+    /** H1：全屏提醒页是否真的显示在前台；服务据此停止重试拉起。 */
+    val visible = MutableStateFlow(false)
 }
 
 /**
@@ -235,20 +238,47 @@ class ReminderService : Service() {
         wakeLock = lock
     }
 
-    /** 全屏弹出：锁屏/息屏由 fullScreenIntent 兜底，应用在前台时直接拉起。 */
-    private fun attemptFullScreen() {
-        try {
-            val intent = ReminderActivity.intent(
-                this,
-                currentTodoId,
-                currentTitle,
-                currentTimeText,
-                false,
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ContextCompat.startActivity(this, intent, null)
-        } catch (e: Exception) {
-            Log.w("ReminderService", "direct fullscreen launch blocked, rely on FSI", e)
+    /** 全屏弹出：锁屏/息屏由 fullScreenIntent 兜底，其余场景多次重试拉起，最后悬浮窗兜底。 */
+    private var fullScreenAttempt = 0
+
+    /** H1 重试节奏：0s / 1s / 5s / 15s，覆盖后台启动被拦后系统稍后放行的场景。 */
+    private val fullScreenRunnable = object : Runnable {
+        override fun run() {
+            if (!ReminderSession.active.value) return
+            if (ReminderSession.visible.value) return
+            ReminderLauncher.launch(this@ReminderService, currentTodoId, currentTitle, currentTimeText)
+            fullScreenAttempt++
+            if (fullScreenAttempt < FULL_SCREEN_DELAYS.size) {
+                handler.postDelayed(this, FULL_SCREEN_DELAYS[fullScreenAttempt])
+            } else {
+                // 4 次拉起后给页面一点显示时间，仍不可见就上悬浮窗
+                handler.postDelayed(overlayRunnable, 2000L)
+            }
         }
+    }
+
+    private val overlayRunnable = object : Runnable {
+        override fun run() {
+            if (!ReminderSession.active.value) return
+            if (ReminderSession.visible.value) return
+            if (ReminderOverlay.canShow(this@ReminderService)) {
+                ReminderOverlay.show(
+                    this@ReminderService,
+                    currentTodoId,
+                    currentTitle,
+                    currentTimeText.ifBlank { "现在" },
+                )
+            } else {
+                Log.w("ReminderService", "fullscreen blocked and overlay permission missing")
+            }
+        }
+    }
+
+    private fun attemptFullScreen() {
+        fullScreenAttempt = 0
+        handler.removeCallbacks(fullScreenRunnable)
+        handler.removeCallbacks(overlayRunnable)
+        handler.post(fullScreenRunnable)
     }
 
     private fun requestAudioFocus() {
@@ -274,6 +304,7 @@ class ReminderService : Service() {
 
     private fun stopRinging() {
         handler.removeCallbacksAndMessages(null)
+        ReminderOverlay.dismiss()
         toneRunnable?.let { handler.removeCallbacks(it) }
         releasePlayer()
         toneGenerator?.release()
@@ -314,6 +345,9 @@ class ReminderService : Service() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TIME_TEXT = "extra_time_text"
         const val EXTRA_MISSED = "extra_missed"
+
+        /** H1：全屏页拉起重试节奏（毫秒）。 */
+        private val FULL_SCREEN_DELAYS = longArrayOf(0L, 1000L, 5000L, 15000L)
 
         fun start(context: Context, todoId: String, title: String, timeText: String, missed: Boolean = false) {
             val intent = Intent(context, ReminderService::class.java).apply {

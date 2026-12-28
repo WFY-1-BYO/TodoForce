@@ -27,8 +27,17 @@ class AlarmReceiver : BroadcastReceiver() {
                     app.container.coordinator.onFired(alarmId)
                 }
                 val todo = app.container.todoRepository.getById(todoId)
-                val timeText = todo?.time ?: ""
-                ReminderService.start(context, todoId, todo?.title ?: title, timeText)
+                val timeText = todo?.time.orEmpty()
+                val finalTitle = todo?.title ?: title
+                // H1：广播里直接拉起全屏页（首发），服务随后接手重试与兜底，
+                // 这样即使服务启动稍慢，用户也能第一时间看到关铃界面。
+                ReminderLauncher.launch(
+                    context.applicationContext,
+                    todoId,
+                    finalTitle,
+                    timeText.ifBlank { "现在" },
+                )
+                ReminderService.start(context, todoId, finalTitle, timeText)
             } catch (e: Exception) {
                 Log.e("AlarmReceiver", "handle fire failed", e)
             } finally {

@@ -55,17 +55,34 @@ class ReminderActivity : ComponentActivity() {
             }
         }
 
-        // 已被其他入口处理（如通知按钮）时自动关闭
+        // 已被其他入口处理（如通知按钮）时自动关闭；只响应 true→false 的“被处理”，
+        // 避免广播先拉起页面、服务还没把 active 置 true 时被误关。
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var wasActive = false
                 ReminderSession.active.collect { active ->
-                    if (!active) finish()
+                    if (active) {
+                        wasActive = true
+                    } else if (wasActive) {
+                        finish()
+                    }
                 }
             }
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        ReminderSession.visible.value = true
+    }
+
+    override fun onStop() {
+        ReminderSession.visible.value = false
+        super.onStop()
+    }
+
     private fun handleAction(todoId: String, action: AckAction) {
+        ReminderOverlay.dismiss()
         sendBroadcast(
             Intent(this, ReminderActionReceiver::class.java).apply {
                 this.action = ReminderActionReceiver.ACTION_ACK
@@ -119,6 +136,7 @@ class ReminderActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        ReminderSession.visible.value = false
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         super.onDestroy()

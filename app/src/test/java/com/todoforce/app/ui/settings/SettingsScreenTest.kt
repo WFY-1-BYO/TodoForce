@@ -46,6 +46,7 @@ class SettingsScreenTest {
                     onRefresh = {},
                     onOpenSetting = { opened += it },
                     onTestReminder = {},
+                    onTestFullScreen = {},
                 )
             }
         }

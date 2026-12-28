@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +84,7 @@ import com.todoforce.app.ui.importscreen.ImportViewModel
 import com.todoforce.app.ui.newtodo.NewTodoDialog
 import com.todoforce.app.ui.settings.SettingsScreen
 import com.todoforce.app.ui.settings.SettingsViewModel
+import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.ui.today.TodayScreen
 import com.todoforce.app.ui.today.TodayViewModel
@@ -114,7 +118,21 @@ fun AppRoot() {
     var showImport by remember { mutableStateOf(false) }
     // G5：去厂商自启动页后，返回时标记为已确认
     var awaitingAutostartReturn by rememberSaveable { mutableStateOf(false) }
+    // H2：返回/侧滑手势拦截 —— 第一次只提示，第二次才真正退出
+    var showExitHint by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    BackHandler(enabled = true) {
+        when {
+            showImport -> showImport = false
+            showNewTodo -> {
+                showNewTodo = false
+                editingTodo = null
+            }
+            tab != Tab.TODAY -> tab = Tab.TODAY
+            else -> showExitHint = true
+        }
+    }
 
     val todayVm: TodayViewModel = viewModel(
         factory = viewModelFactory { initializer { TodayViewModel(container.todoRepository) } }
@@ -318,6 +336,7 @@ fun AppRoot() {
                         }
                     },
                     onTestReminder = { settingsVm.scheduleTestReminder() },
+                    onTestFullScreen = { settingsVm.testFullScreenNow() },
                     modifier = mod,
                 )
             }
@@ -367,7 +386,14 @@ fun AppRoot() {
     if (showNewTodo) {
         NewTodoDialog(
             defaultOffsetMinutes = userSettings.defaultReminderOffsetMinutes,
+            customOffsets = userSettings.customOffsets,
             initial = editingTodo,
+            onAddCustomOffset = { minutes ->
+                scope.launch { container.settingsRepository.addCustomOffset(minutes) }
+            },
+            onRemoveCustomOffset = { minutes ->
+                scope.launch { container.settingsRepository.removeCustomOffset(minutes) }
+            },
             onDismiss = {
                 showNewTodo = false
                 editingTodo = null
@@ -376,6 +402,39 @@ fun AppRoot() {
                 scope.launch { container.todoRepository.save(item) }
                 showNewTodo = false
                 editingTodo = null
+            },
+        )
+    }
+
+    // H2：第一次返回/侧滑只弹提示；在提示上再次返回（onDismissRequest）或点「退出」才真正结束
+    if (showExitHint) {
+        AlertDialog(
+            onDismissRequest = {
+                showExitHint = false
+                activity?.finish()
+            },
+            title = { Text("要退出 TodoForce 吗？", fontSize = 16.sp) },
+            text = {
+                Text(
+                    "再按一次返回键（或从屏幕边缘再滑一次）才会退出应用",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitHint = false
+                        activity?.finish()
+                    },
+                    modifier = Modifier.testTag("exit_confirm"),
+                ) { Text("退出", color = Coral) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExitHint = false },
+                    modifier = Modifier.testTag("exit_cancel"),
+                ) { Text("继续使用", color = Teal) }
             },
         )
     }

@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,11 +70,12 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
         ),
     ),
     "overlay" to SettingGuide(
-        title = "允许后台弹出界面",
+        title = "允许后台弹出界面 / 悬浮窗（必开）",
         steps = listOf(
             "点击「去设置」进入「显示在其他应用上层」页面",
             "打开开关并确认弹窗",
-            "提升锁屏/后台拉起全屏的成功率",
+            "Android 10+ 禁止后台直接启动页面，全屏页被拦时改用悬浮窗兜底",
+            "未开启时，到点可能只有铃声、没有关铃界面",
         ),
     ),
     "battery" to SettingGuide(
@@ -103,6 +105,7 @@ fun SettingsScreen(
     onRefresh: () -> Unit,
     onOpenSetting: (String) -> Unit,
     onTestReminder: () -> Unit,
+    onTestFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -173,6 +176,24 @@ fun SettingsScreen(
                 "已排定 ${state.testScheduledAt} 的全屏强提醒，请锁屏等待",
                 fontSize = 11.sp,
                 color = Teal,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        // H1：立刻走一遍「闹钟广播 → 全屏页 + 响铃服务」链路，便于验证后台/息屏能否自动弹出
+        OutlinedButton(
+            onClick = onTestFullScreen,
+            shape = RoundedCornerShape(14.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Teal),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_fullscreen"),
+        ) {
+            Text("立即测试全屏提醒（3 秒后）", fontSize = 14.sp, color = Teal)
+        }
+        if (state.quickTestAt != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "将在 ${state.quickTestAt} 弹出全屏关铃界面：建议先按 Home 键或锁屏观察",
+                fontSize = 11.sp,
+                color = Coral,
             )
         }
         Spacer(Modifier.height(16.dp))

@@ -2,6 +2,7 @@ package com.todoforce.app.ui.settings
 
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,6 +12,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.todoforce.app.alarm.AlarmReceiver
 import com.todoforce.app.alarm.ReminderSession
 import com.todoforce.app.data.model.TodoItem
 import com.todoforce.app.data.prefs.SettingsRepository
@@ -37,6 +39,8 @@ data class SettingsUiState(
     val total: Int = 7,
     val foregroundServiceRunning: Boolean = false,
     val testScheduledAt: String? = null,
+    /** H1：立即全屏测试的触发时刻（HH:mm:ss），用于页面回显。 */
+    val quickTestAt: String? = null,
 )
 
 /** 设置/可靠性页（T7/T8）：逐项权限状态 + vivo 保活引导 + 5分钟测试提醒。 */
@@ -108,8 +112,8 @@ class SettingsViewModel(
             ),
             ReliabilityItem(
                 key = "overlay",
-                title = "后台弹出界面",
-                description = if (overlay) "已允许应用悬浮窗" else "建议开启，提升全屏拉起成功率",
+                title = "后台弹出界面 / 悬浮窗（必开）",
+                description = if (overlay) "已允许应用悬浮窗，可兜底弹出关铃界面" else "未开启：全屏页被拦时只剩铃声",
                 granted = overlay,
             ),
             ReliabilityItem(
@@ -169,6 +173,41 @@ class SettingsViewModel(
             _state.value = _state.value.copy(
                 testScheduledAt = target.format(DateTimeFormatter.ofPattern("HH:mm")),
             )
+        }
+    }
+
+    /**
+     * H1：立即测试全屏提醒。
+     * 3 秒后真实触发一次闹钟广播（AlarmReceiver → 全屏页 + 响铃服务），
+     * 用户可先按 Home 键 / 锁屏，验证后台与息屏状态下能否自动弹出关铃界面。
+     */
+    fun testFullScreenNow(delaySeconds: Long = 3) {
+        val triggerAt = System.currentTimeMillis() + delaySeconds * 1000
+        val pending = PendingIntent.getBroadcast(
+            context,
+            QUICK_TEST_REQUEST_CODE,
+            Intent(context, AlarmReceiver::class.java).apply {
+                action = AlarmReceiver.ACTION_FIRE
+                putExtra(AlarmReceiver.EXTRA_ALARM_ID, "")
+                putExtra(AlarmReceiver.EXTRA_TODO_ID, "")
+                putExtra(AlarmReceiver.EXTRA_TITLE, "全屏提醒测试")
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            } else {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            }
+            _state.value = _state.value.copy(
+                quickTestAt = java.time.LocalTime.now()
+                    .plusSeconds(delaySeconds)
+                    .format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+            )
+        } catch (e: SecurityException) {
+            _state.value = _state.value.copy(quickTestAt = null)
         }
     }
 
@@ -232,5 +271,10 @@ class SettingsViewModel(
     private fun isVivoFamily(): Boolean {
         val brand = (Build.BRAND + Build.MANUFACTURER).lowercase()
         return brand.contains("vivo") || brand.contains("iqoo")
+    }
+
+    companion object {
+        /** H1：立即测试用的一次性闹钟请求码。 */
+        private const val QUICK_TEST_REQUEST_CODE = 7301
     }
 }
