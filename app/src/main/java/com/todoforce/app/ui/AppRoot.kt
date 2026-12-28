@@ -82,6 +82,7 @@ import com.todoforce.app.ui.focus.FocusViewModel
 import com.todoforce.app.ui.importscreen.ImportScreen
 import com.todoforce.app.ui.importscreen.ImportViewModel
 import com.todoforce.app.ui.newtodo.NewTodoDialog
+import com.todoforce.app.ui.quickadd.QuickAddDialog
 import com.todoforce.app.ui.settings.SettingsScreen
 import com.todoforce.app.ui.settings.SettingsViewModel
 import com.todoforce.app.ui.theme.Coral
@@ -120,10 +121,13 @@ fun AppRoot() {
     var awaitingAutostartReturn by rememberSaveable { mutableStateOf(false) }
     // H2：返回/侧滑手势拦截 —— 第一次只提示，第二次才真正退出
     var showExitHint by remember { mutableStateOf(false) }
+    // N4：一句话快速添加
+    var showQuickAdd by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     BackHandler(enabled = true) {
         when {
+            showQuickAdd -> showQuickAdd = false
             showImport -> showImport = false
             showNewTodo -> {
                 showNewTodo = false
@@ -274,6 +278,7 @@ fun AppRoot() {
                 },
                 onNewTodo = { editingTodo = null; showNewTodo = true },
                 onImport = { showImport = true },
+                onQuickAdd = { showQuickAdd = true },
                 modifier = mod,
             )
 
@@ -402,6 +407,26 @@ fun AppRoot() {
                 scope.launch { container.todoRepository.save(item) }
                 showNewTodo = false
                 editingTodo = null
+            },
+        )
+    }
+
+    // N4：一句话添加（纯本地规则解析）
+    if (showQuickAdd) {
+        QuickAddDialog(
+            onDismiss = { showQuickAdd = false },
+            onCreate = { result ->
+                val item = com.todoforce.app.data.model.TodoItem(
+                    title = result.title,
+                    date = result.date,
+                    time = result.time,
+                    priority = result.priority,
+                    repeatType = result.repeatType,
+                    repeatDetail = result.repeatDetail,
+                    reminderOffsetMinutes = result.offsetMinutes,
+                )
+                scope.launch { container.todoRepository.save(item) }
+                showQuickAdd = false
             },
         )
     }

@@ -51,6 +51,7 @@
 | H2 | ✅ | `AppRoot` 加 `BackHandler`：导入页先退出 → 非今日 Tab 回今日 → 今日页首次返回弹「再按一次退出」，在弹窗上再返回或点「退出」才 `finish()` |
 | H3 | ✅ | 提醒方式只留「任务发生时」+ 用户自建常用提前量（DataStore `custom_offsets`，首装为空，可增删）；重复新增「自定义」：每隔 N 天/周/月 + 星期多选 + 结束日期，`RepeatRule.unit` 落库；`ReminderPlanner.nextOccurrence` 支持 CUSTOM 并新增 `describeRepeat` 中文预览 |
 | N3 | ✅ | `TodayWidgetProvider` + `RemoteViews`（今日待办 ≤5 条 + 今日完成数 + 最近倒数日）；点标题进 App、点 ○ 走 `ACTION_TOGGLE` 广播完成并即时刷新；`WidgetData` 纯函数快照单测覆盖排序/上限/倒数日 |
+| N4 | ✅ | `QuickAddParser` 纯规则中文解析（相对日期/周几/月日/N天后、上午下午点分/半刻/冒号、每天/每周一三五/每隔N天周月、提前N分钟、重要/不急），未给日期默认今天、时间已过顺延明天；今日页新增「一句话添加」入口 + 实时预览弹窗；18 条句式单测 |
 
 ### 技术约束与已知影响
 

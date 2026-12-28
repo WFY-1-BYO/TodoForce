@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.todoforce.app.data.model.Priority
@@ -71,6 +72,7 @@ fun TodayScreen(
     onEditTodo: (TodoItem) -> Unit = {},
     onNewTodo: () -> Unit,
     onImport: () -> Unit,
+    onQuickAdd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val weekStart = state.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -84,6 +86,8 @@ fun TodayScreen(
             onNewTodo = onNewTodo,
             onImport = onImport,
         )
+        Spacer(Modifier.height(10.dp))
+        QuickAddBar(onClick = onQuickAdd)
         Spacer(Modifier.height(12.dp))
 
         when {
@@ -196,6 +200,31 @@ private fun TodayTopBar(
         PillAction(text = "新建", icon = true, onClick = onNewTodo)
         Spacer(Modifier.width(8.dp))
         PillAction(text = "导入", icon = false, onClick = onImport)
+    }
+}
+
+@Composable
+private fun QuickAddBar(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("quick_add_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("一句话添加", fontSize = 12.sp, color = Teal, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "试试「明天下午3点 交材料」",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text("→", fontSize = 13.sp, color = Teal)
     }
 }
 
