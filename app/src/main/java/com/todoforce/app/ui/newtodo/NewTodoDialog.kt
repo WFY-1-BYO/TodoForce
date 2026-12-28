@@ -1,7 +1,6 @@
 package com.todoforce.app.ui.newtodo
 
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,11 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,11 +44,11 @@ import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.domain.time.TimeInputModel
 import com.todoforce.app.ui.components.ChipPill
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import java.time.LocalDate
-import java.time.LocalDateTime
 
 /**
  * 新建事件模态（方案B）：
@@ -72,6 +73,7 @@ fun NewTodoDialog(
     var note by remember { mutableStateOf(initial?.note.orEmpty()) }
     var priority by remember { mutableStateOf(initial?.priority ?: Priority.MEDIUM) }
     var showOffsetDialog by remember { mutableStateOf(false) }
+    var showTimeDialog by remember { mutableStateOf(false) }
     val editing = initial != null
     val buildItem: () -> TodoItem = {
         (initial ?: TodoItem(title = "")).copy(
@@ -101,7 +103,8 @@ fun NewTodoDialog(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth().testTag("new_todo_dialog"),
         ) {
-            Column(Modifier.padding(18.dp)) {
+            // G3：内容可滚动 + 键盘避让，小屏弹窗里编辑内容/备注不被键盘遮住
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text("取消", fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
@@ -151,23 +154,22 @@ fun NewTodoDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     DateTimeChip(
-                        text = time ?: "全天",
-                        onClick = {
-                            val now = LocalDateTime.now()
-                            TimePickerDialog(
-                                context,
-                                { _, hour, minute -> time = "%02d:%02d".format(hour, minute) },
-                                now.hour,
-                                now.minute,
-                                true,
-                            ).show()
-                        },
+                        text = time ?: "设置时间",
+                        onClick = { showTimeDialog = true },
                     )
                     Spacer(Modifier.width(8.dp))
                     DateTimeChip(text = "清除时间", onClick = { time = null })
                     Spacer(Modifier.width(8.dp))
                     DateTimeChip(text = "清除日期", onClick = { date = null })
                 }
+                Spacer(Modifier.height(6.dp))
+                // G1：提醒预览，明确回显「哪天几点」会响铃
+                Text(
+                    text = TimeInputModel.preview(date, time, offset),
+                    fontSize = 11.sp,
+                    color = if (time == null || date == null) MaterialTheme.colorScheme.onSurfaceVariant else Teal,
+                    modifier = Modifier.testTag("new_todo_time_preview"),
+                )
                 Spacer(Modifier.height(12.dp))
 
                 Text("提醒方式", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -238,6 +240,19 @@ fun NewTodoDialog(
         }
     }
 
+    if (showTimeDialog) {
+        TimeInputDialog(
+            initial = time,
+            date = date,
+            offsetMinutes = offset,
+            onDismiss = { showTimeDialog = false },
+            onConfirm = {
+                time = it
+                showTimeDialog = false
+            },
+        )
+    }
+
     if (showOffsetDialog) {
         CustomOffsetDialog(
             current = offset,
@@ -248,6 +263,106 @@ fun NewTodoDialog(
             },
         )
     }
+}
+
+/** G1：显式「时 : 分」时间选择 —— 可直接输入到分钟，支持 ±5 分钟步进与常用时刻。 */
+@Composable
+private fun TimeInputDialog(
+    initial: String?,
+    date: String?,
+    offsetMinutes: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val seeded = remember(initial) { initial ?: TimeInputModel.defaultTime() }
+    var hourText by remember { mutableStateOf(TimeInputModel.split(seeded).first) }
+    var minuteText by remember { mutableStateOf(TimeInputModel.split(seeded).second) }
+    val normalized = TimeInputModel.normalize(hourText, minuteText)
+
+    fun applyTime(value: String) {
+        val (hour, minute) = TimeInputModel.split(value)
+        hourText = hour
+        minuteText = minute
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("设置时间（精确到分钟）", fontSize = 16.sp) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = hourText,
+                        onValueChange = { input -> hourText = input.filter { it.isDigit() }.take(2) },
+                        label = { Text("时") },
+                        singleLine = true,
+                        isError = hourText.toIntOrNull()?.let { it in 0..23 } != true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.width(80.dp).testTag("time_hour_input"),
+                    )
+                    Text(":", fontSize = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                    OutlinedTextField(
+                        value = minuteText,
+                        onValueChange = { input -> minuteText = input.filter { it.isDigit() }.take(2) },
+                        label = { Text("分") },
+                        singleLine = true,
+                        isError = minuteText.toIntOrNull()?.let { it in 0..59 } != true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.width(80.dp).testTag("time_minute_input"),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = normalized ?: "--:--",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (normalized != null) Teal else Coral,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "可直接输入 0-23 时、0-59 分，例如 18 时 30 分即为 18:30",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DateTimeChip("-5 分钟", onClick = {
+                        applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), -TimeInputModel.MINUTE_STEP))
+                    })
+                    DateTimeChip("+5 分钟", onClick = {
+                        applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), TimeInputModel.MINUTE_STEP))
+                    })
+                }
+                Spacer(Modifier.height(10.dp))
+
+                Text("常用时刻", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TimeInputModel.QUICK_TIMES.forEach { value ->
+                        ChipPill(value, normalized == value, { applyTime(value) })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = TimeInputModel.preview(date, normalized, offsetMinutes),
+                    fontSize = 11.sp,
+                    color = if (normalized != null) Teal else Coral,
+                    modifier = Modifier.testTag("time_dialog_preview"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { normalized?.let(onConfirm) },
+                enabled = normalized != null,
+            ) { Text("确定", color = Teal) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 /** 预设提前量，其余值视为「自定义」。 */
