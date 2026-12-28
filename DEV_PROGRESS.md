@@ -43,6 +43,14 @@
 执行顺序：H1 → H2 → H3 → N3 → N4 → N1 → N2/N5（N2 与 N5 共用一套 HTTP 服务，一起做）。
 每项：实现 → `./gradlew testDebugUnitTest` 全绿 → 单独 commit + push → 更新本节状态。
 
+### 执行记录（分支 `release/v2.1`）
+
+| ID | 状态 | 说明与验证 |
+| --- | --- | --- |
+| H1 | ✅ | `AlarmReceiver` 广播里直接 `ReminderLauncher.launch` 拉起全屏页；`ReminderService` 按 0/1/5/15s 重试，`ReminderSession.visible` 为 true 即停止；4 次仍不可见 → `ReminderOverlay` 悬浮窗兜底（完成 / 稍后10分 / 打开应用）；设置页把悬浮窗标为「必开」，新增「立即测试全屏提醒（3 秒后）」走真实闹钟广播链路 |
+| H2 | ✅ | `AppRoot` 加 `BackHandler`：导入页先退出 → 非今日 Tab 回今日 → 今日页首次返回弹「再按一次退出」，在弹窗上再返回或点「退出」才 `finish()` |
+| H3 | ✅ | 提醒方式只留「任务发生时」+ 用户自建常用提前量（DataStore `custom_offsets`，首装为空，可增删）；重复新增「自定义」：每隔 N 天/周/月 + 星期多选 + 结束日期，`RepeatRule.unit` 落库；`ReminderPlanner.nextOccurrence` 支持 CUSTOM 并新增 `describeRepeat` 中文预览 |
+
 ### 技术约束与已知影响
 
 - 新增依赖：`com.google.mlkit:text-recognition-chinese:16.0.0`（离线模型，APK 体积预计 +20~25MB）；构建首次需联网下载（当前环境已验证 Google Maven 可达 200）。

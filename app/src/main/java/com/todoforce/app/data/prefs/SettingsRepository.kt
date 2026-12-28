@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,6 +21,8 @@ data class UserSettings(
     val onboardingDone: Boolean = false,
     /** G5：用户在厂商自启动页手动确认过（系统无 API 可校验，只能由用户返回后标记）。 */
     val autostartConfirmed: Boolean = false,
+    /** H3：用户自己维护的「常用提前量」（分钟），首次为空，不再预设 5/15/30/60。 */
+    val customOffsets: List<Int> = emptyList(),
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -34,6 +37,7 @@ class SettingsRepository(private val context: Context) {
         val RAMP = booleanPreferencesKey("ramp_volume")
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
         val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
+        val CUSTOM_OFFSETS = stringPreferencesKey("custom_offsets")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -45,6 +49,7 @@ class SettingsRepository(private val context: Context) {
             rampVolume = prefs[Keys.RAMP] ?: true,
             onboardingDone = prefs[Keys.ONBOARDED] ?: false,
             autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
+            customOffsets = decodeOffsets(prefs[Keys.CUSTOM_OFFSETS]),
         )
     }
 
@@ -75,4 +80,29 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutostartConfirmed(confirmed: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUTOSTART_CONFIRMED] = confirmed }
     }
+
+    /** H3：新增一个「常用提前量」，去重且按分钟数升序保存。 */
+    suspend fun addCustomOffset(minutes: Int) {
+        if (minutes !in 1..1440) return
+        context.settingsDataStore.edit { prefs ->
+            val next = (decodeOffsets(prefs[Keys.CUSTOM_OFFSETS]) + minutes)
+                .distinct()
+                .sorted()
+            prefs[Keys.CUSTOM_OFFSETS] = next.joinToString(",")
+        }
+    }
+
+    /** H3：删除一个「常用提前量」。 */
+    suspend fun removeCustomOffset(minutes: Int) {
+        context.settingsDataStore.edit { prefs ->
+            val next = decodeOffsets(prefs[Keys.CUSTOM_OFFSETS]).filterNot { it == minutes }
+            prefs[Keys.CUSTOM_OFFSETS] = next.joinToString(",")
+        }
+    }
+
+    private fun decodeOffsets(raw: String?): List<Int> =
+        raw?.split(",")?.mapNotNull { it.trim().toIntOrNull()?.takeIf { v -> v in 1..1440 } }
+            ?.distinct()
+            ?.sorted()
+            ?: emptyList()
 }

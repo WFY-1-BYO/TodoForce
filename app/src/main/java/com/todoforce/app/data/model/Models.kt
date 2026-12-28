@@ -34,6 +34,7 @@ enum class FocusState { RUNNING, PAUSED, FINISHED, ABORTED }
 /**
  * 重复规则详情（PRD 6 中的数据模型）。
  * 以字符串形式落在 TodoItem.repeatDetail，格式由 [RepeatRuleCodec] 负责编解码。
+ * [unit] 仅 [RepeatType.CUSTOM] 使用：day / week / month，表示「每隔 N 天/周/月」。
  */
 data class RepeatRule(
     val type: RepeatType = RepeatType.NONE,
@@ -41,6 +42,7 @@ data class RepeatRule(
     val daysOfWeek: List<Int>? = null,
     val dayOfMonth: Int? = null,
     val endDate: String? = null,
+    val unit: String? = null,
 ) {
     companion object {
         val NONE = RepeatRule(RepeatType.NONE)
@@ -53,6 +55,7 @@ object RepeatRuleCodec {
         if (rule == RepeatRule.NONE && rule.type == RepeatType.NONE) return null
         val parts = mutableListOf<String>()
         if (rule.interval != 1) parts += "interval=${rule.interval}"
+        rule.unit?.let { parts += "unit=$it" }
         rule.daysOfWeek?.let { parts += "days=" + it.joinToString(",") }
         rule.dayOfMonth?.let { parts += "dayOfMonth=$it" }
         rule.endDate?.let { parts += "endDate=$it" }
@@ -65,6 +68,7 @@ object RepeatRuleCodec {
         var days: List<Int>? = null
         var dayOfMonth: Int? = null
         var endDate: String? = null
+        var unit: String? = null
         detail.split(";").forEach { token ->
             val idx = token.indexOf('=')
             if (idx <= 0) return@forEach
@@ -72,13 +76,14 @@ object RepeatRuleCodec {
             val value = token.substring(idx + 1).trim()
             when (key) {
                 "interval" -> interval = value.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                "unit" -> unit = value.takeIf { it in setOf("day", "week", "month") }
                 "days" -> days = value.split(",").mapNotNull { it.trim().toIntOrNull() }
                     .filter { it in 1..7 }.ifEmpty { null }
                 "dayOfMonth" -> dayOfMonth = value.toIntOrNull()?.coerceIn(1, 31)
                 "endDate" -> endDate = value.ifBlank { null }
             }
         }
-        return RepeatRule(type, interval, days, dayOfMonth, endDate)
+        return RepeatRule(type, interval, days, dayOfMonth, endDate, unit)
     }
 }
 

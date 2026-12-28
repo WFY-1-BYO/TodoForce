@@ -143,9 +143,9 @@ class ReminderCoordinator(
         return snoozed
     }
 
-    /** 重复任务完成后生成下一周期实例（P3 能力，MVP 已可用）。 */
+    /** 重复任务完成后生成下一周期实例（P3 能力，MVP 已可用；H3 起支持自定义重复）。 */
     suspend fun createNextRepeat(completed: TodoItem): TodoItem? {
-        if (completed.repeatType == RepeatType.NONE || completed.repeatType == RepeatType.CUSTOM) return null
+        if (completed.repeatType == RepeatType.NONE) return null
         val after = Instant.ofEpochMilli(clock.nowMillis())
         val next = ReminderPlanner.nextOccurrence(completed, after, zone) ?: return null
         val nextDate = next.atZone(zone).toLocalDate()

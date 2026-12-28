@@ -139,7 +139,58 @@ class ReminderPlannerTest {
     @Test
     fun `no repeat returns null`() {
         assertNull(ReminderPlanner.nextOccurrence(todo(), at("2026-12-27T23:59"), zone))
-        assertNull(ReminderPlanner.nextOccurrence(todo(repeat = RepeatType.CUSTOM), at("2026-12-27T23:59"), zone))
+    }
+
+    @Test
+    fun `custom repeat every n days`() {
+        val rule = RepeatRule(RepeatType.CUSTOM, interval = 3, unit = "day")
+        val item = todo(repeat = RepeatType.CUSTOM, repeatDetail = RepeatRuleCodec.encode(rule))
+        val after = at("2026-12-27T23:59").plusSeconds(60)
+        assertEquals(at("2026-12-30T23:59"), ReminderPlanner.nextOccurrence(item, after, zone))
+    }
+
+    @Test
+    fun `custom repeat every n weeks on selected weekdays`() {
+        val rule = RepeatRule(RepeatType.CUSTOM, interval = 1, daysOfWeek = listOf(2, 4), unit = "week")
+        val item = todo(repeat = RepeatType.CUSTOM, repeatDetail = RepeatRuleCodec.encode(rule))
+        // 2026-12-27 是周日 → 下一个命中为周二 12-29
+        val after = at("2026-12-27T23:59").plusSeconds(60)
+        assertEquals(at("2026-12-29T23:59"), ReminderPlanner.nextOccurrence(item, after, zone))
+    }
+
+    @Test
+    fun `custom repeat every n months`() {
+        val rule = RepeatRule(RepeatType.CUSTOM, interval = 2, unit = "month")
+        val item = todo(repeat = RepeatType.CUSTOM, repeatDetail = RepeatRuleCodec.encode(rule))
+        val after = at("2026-12-27T23:59").plusSeconds(60)
+        assertEquals(at("2027-02-27T23:59"), ReminderPlanner.nextOccurrence(item, after, zone))
+    }
+
+    @Test
+    fun `custom repeat respects end date`() {
+        val rule = RepeatRule(RepeatType.CUSTOM, interval = 1, unit = "day", endDate = "2026-12-27")
+        val item = todo(repeat = RepeatType.CUSTOM, repeatDetail = RepeatRuleCodec.encode(rule))
+        assertNull(ReminderPlanner.nextOccurrence(item, at("2026-12-27T23:59").plusSeconds(60), zone))
+    }
+
+    @Test
+    fun `describe repeat in chinese`() {
+        assertEquals("不重复", ReminderPlanner.describeRepeat(RepeatType.NONE, RepeatRule.NONE))
+        assertEquals("每天", ReminderPlanner.describeRepeat(RepeatType.DAILY, RepeatRule(RepeatType.DAILY)))
+        assertEquals(
+            "每 2 周 · 周一、周三",
+            ReminderPlanner.describeRepeat(
+                RepeatType.CUSTOM,
+                RepeatRule(RepeatType.CUSTOM, 2, listOf(1, 3), unit = "week"),
+            ),
+        )
+        assertEquals(
+            "每 3 天 · 直到 2026-12-31",
+            ReminderPlanner.describeRepeat(
+                RepeatType.CUSTOM,
+                RepeatRule(RepeatType.CUSTOM, 3, endDate = "2026-12-31", unit = "day"),
+            ),
+        )
     }
 
     @Test

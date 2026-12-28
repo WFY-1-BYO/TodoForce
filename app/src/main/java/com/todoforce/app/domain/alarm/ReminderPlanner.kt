@@ -1,6 +1,7 @@
 package com.todoforce.app.domain.alarm
 
 import com.todoforce.app.data.model.AlarmKind
+import com.todoforce.app.data.model.RepeatRule
 import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.data.model.TodoItem
 import java.time.DayOfWeek
@@ -84,12 +85,11 @@ object ReminderPlanner {
      * 无法计算（不重复 / 超过结束日期）返回 null。
      */
     fun nextOccurrence(item: TodoItem, after: Instant, zone: ZoneId = ZoneId.systemDefault()): Instant? {
-        if (item.repeatType == RepeatType.NONE || item.repeatType == RepeatType.CUSTOM) return null
+        if (item.repeatType == RepeatType.NONE) return null
         val date = parseDate(item.date) ?: return null
         val time = parseTime(item.time) ?: LocalTime.MIDNIGHT
         val rule = item.repeatRule
         val endDate = parseDate(rule.endDate)
-        val afterDate = after.atZone(zone).toLocalDate()
 
         var candidate: LocalDate = date
         var guard = 0
@@ -98,6 +98,7 @@ object ReminderPlanner {
                 RepeatType.DAILY -> candidate.plusDays(rule.interval.coerceAtLeast(1).toLong())
                 RepeatType.WEEKLY -> nextByDaysOfWeek(candidate, rule.daysOfWeek, rule.interval.coerceAtLeast(1))
                 RepeatType.MONTHLY -> candidate.plusMonths(rule.interval.coerceAtLeast(1).toLong())
+                RepeatType.CUSTOM -> nextCustom(candidate, rule)
                 else -> return null
             }
             val candidateInstant = LocalDateTime.of(candidate, time).atZone(zone).toInstant()
@@ -106,6 +107,61 @@ object ReminderPlanner {
         }
         return null
     }
+
+    /** H3：自定义重复 —— 每隔 N 天/周/月（周可指定星期几），未指定单位时按字段推断。 */
+    private fun nextCustom(base: LocalDate, rule: RepeatRule): LocalDate {
+        val step = rule.interval.coerceAtLeast(1)
+        return when (rule.unit) {
+            "week" -> nextByDaysOfWeek(base, rule.daysOfWeek, step)
+            "month" -> base.plusMonths(step.toLong())
+            "day" -> base.plusDays(step.toLong())
+            else -> when {
+                !rule.daysOfWeek.isNullOrEmpty() -> nextByDaysOfWeek(base, rule.daysOfWeek, step)
+                rule.dayOfMonth != null -> base.plusMonths(step.toLong())
+                else -> base.plusDays(step.toLong())
+            }
+        }
+    }
+
+    /** H3：把重复规则翻译成中文短描述（新建页实时预览用）。 */
+    fun describeRepeat(type: RepeatType, rule: RepeatRule): String {
+        val base = when (type) {
+            RepeatType.NONE -> return "不重复"
+            RepeatType.DAILY -> if (rule.interval <= 1) "每天" else "每 ${rule.interval} 天"
+            RepeatType.WEEKLY -> if (rule.interval <= 1) "每周" else "每 ${rule.interval} 周"
+            RepeatType.MONTHLY -> if (rule.interval <= 1) "每月" else "每 ${rule.interval} 个月"
+            RepeatType.CUSTOM -> {
+                val step = rule.interval.coerceAtLeast(1)
+                when (rule.unit) {
+                    "week" -> if (step <= 1) "每周" else "每 $step 周"
+                    "month" -> if (step <= 1) "每月" else "每 $step 个月"
+                    "day" -> if (step <= 1) "每天" else "每 $step 天"
+                    else -> when {
+                        !rule.daysOfWeek.isNullOrEmpty() -> if (step <= 1) "每周" else "每 $step 周"
+                        rule.dayOfMonth != null -> if (step <= 1) "每月" else "每 $step 个月"
+                        else -> if (step <= 1) "每天" else "每 $step 天"
+                    }
+                }
+            }
+        }
+        val days = rule.daysOfWeek
+            ?.mapNotNull { runCatching { DayOfWeek.of(it) }.getOrNull() }
+            ?.let { list -> list.joinToString("、") { weekdayLabel(it.value) } }
+        val withDays = if (days.isNullOrBlank()) base else "$base · $days"
+        val end = parseDate(rule.endDate)
+        return if (end == null) withDays else "$withDays · 直到 ${formatDate(end)}"
+    }
+
+    private fun weekdayLabel(value: Int): String =
+        when (value) {
+            1 -> "周一"
+            2 -> "周二"
+            3 -> "周三"
+            4 -> "周四"
+            5 -> "周五"
+            6 -> "周六"
+            else -> "周日"
+        }
 
     /** weekly：优先按 daysOfWeek（1=周一）找下一个命中日，否则按 interval 周推进。 */
     private fun nextByDaysOfWeek(base: LocalDate, daysOfWeek: List<Int>?, interval: Int): LocalDate {

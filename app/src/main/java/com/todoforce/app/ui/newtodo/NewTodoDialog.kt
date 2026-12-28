@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -42,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.todoforce.app.data.model.Priority
+import com.todoforce.app.data.model.RepeatRule
+import com.todoforce.app.data.model.RepeatRuleCodec
 import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
+import com.todoforce.app.domain.alarm.ReminderPlanner
 import com.todoforce.app.domain.time.TimeInputModel
 import com.todoforce.app.ui.components.ChipPill
 import com.todoforce.app.ui.theme.Coral
@@ -53,12 +57,16 @@ import java.time.LocalDate
 
 /**
  * 新建事件模态（方案B）：
- * 顶栏 取消 / 新建事件 / 完成；分类胶囊；内容、时间、提醒方式（默认任务发生时）、重复（默认不重复）、备注。
+ * 顶栏 取消 / 新建事件 / 完成；分类胶囊；内容、时间、提醒方式、重复、优先级、备注。
+ * H3：提醒方式只保留「任务发生时」+ 用户自己维护的常用提前量；重复支持自定义间隔。
  */
 @Composable
 fun NewTodoDialog(
     defaultOffsetMinutes: Int = 0,
+    customOffsets: List<Int> = emptyList(),
     initial: TodoItem? = null,
+    onAddCustomOffset: (Int) -> Unit = {},
+    onRemoveCustomOffset: (Int) -> Unit = {},
     onDismiss: () -> Unit,
     onCreate: (TodoItem) -> Unit,
 ) {
@@ -75,7 +83,24 @@ fun NewTodoDialog(
     var priority by remember { mutableStateOf(initial?.priority ?: Priority.MEDIUM) }
     var showOffsetDialog by remember { mutableStateOf(false) }
     var showTimeDialog by remember { mutableStateOf(false) }
+
+    // H3：自定义重复的编辑态
+    val initialRule = remember { initial?.repeatRule ?: RepeatRule(RepeatType.NONE) }
+    var customUnit by remember { mutableStateOf(initialRule.unit ?: "day") }
+    var customIntervalText by remember { mutableStateOf(initialRule.interval.coerceAtLeast(1).toString()) }
+    var customDays by remember { mutableStateOf(initialRule.daysOfWeek?.toSet() ?: emptySet<Int>()) }
+    var customEndDate by remember { mutableStateOf(initialRule.endDate) }
+
     val editing = initial != null
+    val customRule: () -> RepeatRule = {
+        RepeatRule(
+            type = RepeatType.CUSTOM,
+            interval = customIntervalText.toIntOrNull()?.coerceIn(1, 99) ?: 1,
+            daysOfWeek = if (customUnit == "week" && customDays.isNotEmpty()) customDays.sorted() else null,
+            endDate = customEndDate,
+            unit = customUnit,
+        )
+    }
     val buildItem: () -> TodoItem = {
         (initial ?: TodoItem(title = "")).copy(
             title = title.trim(),
@@ -84,6 +109,7 @@ fun NewTodoDialog(
             time = time,
             priority = priority,
             repeatType = repeat,
+            repeatDetail = if (repeat == RepeatType.CUSTOM) RepeatRuleCodec.encode(customRule()) else initial?.repeatDetail,
             reminderOffsetMinutes = offset,
             note = note.takeIf { it.isNotBlank() },
         )
@@ -176,30 +202,82 @@ fun NewTodoDialog(
                 Text("提醒方式", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0 to "任务发生时", 5 to "提前5分钟", 15 to "提前15分钟", 30 to "提前30分钟", 60 to "提前60分钟")
-                        .forEach { (minutes, label) ->
-                            ChipPill(label, offset == minutes, { offset = minutes })
-                        }
-                    // F3：任意 1-1440 分钟的提前量
-                    ChipPill(
-                        text = if (offset in PRESET_OFFSETS) "自定义" else "提前${offset}分钟",
-                        selected = offset !in PRESET_OFFSETS,
-                        onClick = { showOffsetDialog = true },
+                    ChipPill("任务发生时", offset == 0, { offset = 0 }, Modifier.testTag("offset_chip_0"))
+                    // H3：只展示用户自己添加的常用提前量，不再预设 5/15/30/60
+                    customOffsets.forEach { minutes ->
+                        ChipPill(
+                            text = "提前 $minutes 分钟",
+                            selected = offset == minutes,
+                            onClick = { offset = minutes },
+                            modifier = Modifier.testTag("offset_chip_$minutes"),
+                        )
+                    }
+                    // 编辑一条历史待办时，它自己的提前量可能不在常用列表里，单独补一个
+                    if (offset > 0 && offset !in customOffsets) {
+                        ChipPill("提前 $offset 分钟", true, { })
+                    }
+                    ChipPill("+ 添加", false, { showOffsetDialog = true }, Modifier.testTag("offset_add"))
+                }
+                if (customOffsets.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "还没有常用提前量。需要提前提醒时点「+ 添加」输入分钟数，之后会一直留在这里。",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
 
-                Text("重复", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = buildString {
+                        append("重复 · ")
+                        append(ReminderPlanner.describeRepeat(repeat, if (repeat == RepeatType.CUSTOM) customRule() else initialRule))
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         RepeatType.NONE to "不重复",
                         RepeatType.DAILY to "每天",
                         RepeatType.WEEKLY to "每周",
                         RepeatType.MONTHLY to "每月",
+                        RepeatType.CUSTOM to "自定义",
                     ).forEach { (value, label) ->
-                        ChipPill(label, repeat == value, { repeat = value })
+                        ChipPill(label, repeat == value, { repeat = value }, Modifier.testTag("repeat_${value.name}"))
                     }
+                }
+                if (repeat == RepeatType.CUSTOM) {
+                    Spacer(Modifier.height(8.dp))
+                    CustomRepeatPanel(
+                        intervalText = customIntervalText,
+                        onIntervalChange = { customIntervalText = it },
+                        unit = customUnit,
+                        onUnitChange = { unit ->
+                            customUnit = unit
+                            if (unit != "week") customDays = emptySet()
+                        },
+                        days = customDays,
+                        onToggleDay = { day ->
+                            customDays = if (day in customDays) customDays - day else customDays + day
+                        },
+                        endDate = customEndDate,
+                        onPickEndDate = {
+                            val base = customEndDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                                ?: LocalDate.now()
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day ->
+                                    customEndDate = LocalDate.of(year, month + 1, day).toString()
+                                },
+                                base.year,
+                                base.monthValue - 1,
+                                base.dayOfMonth,
+                            ).show()
+                        },
+                        onClearEndDate = { customEndDate = null },
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
 
@@ -255,13 +333,13 @@ fun NewTodoDialog(
     }
 
     if (showOffsetDialog) {
-        CustomOffsetDialog(
+        OffsetManagerDialog(
+            offsets = customOffsets,
             current = offset,
+            onAdd = onAddCustomOffset,
+            onRemove = onRemoveCustomOffset,
+            onPick = { offset = it },
             onDismiss = { showOffsetDialog = false },
-            onConfirm = {
-                offset = it
-                showOffsetDialog = false
-            },
         )
     }
 }
@@ -390,49 +468,189 @@ internal fun TimeInputContent(
     }
 }
 
-/** 预设提前量，其余值视为「自定义」。 */
-private val PRESET_OFFSETS = listOf(0, 5, 15, 30, 60)
-
-/** F3：自定义提前分钟（1–1440）。 */
+/**
+ * H3：「我的常用提前量」管理弹窗。
+ * 输入分钟数即可添加（1–1440），点击已有项可设为本次提前量，点 × 删除。
+ * 常用提前量持久化在 DataStore，首次为空，不预设 5/15/30/60。
+ */
 @Composable
-private fun CustomOffsetDialog(
+private fun OffsetManagerDialog(
+    offsets: List<Int>,
     current: Int,
+    onAdd: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (Int) -> Unit,
 ) {
-    var text by remember { mutableStateOf(current.coerceIn(1, 1440).toString()) }
+    var text by remember { mutableStateOf("") }
     val value = text.toIntOrNull()
     val valid = value != null && value in 1..1440
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("自定义提前时间", fontSize = 16.sp) },
+        title = { Text("常用提前量", fontSize = 16.sp) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { input -> text = input.filter { it.isDigit() }.take(4) },
-                    label = { Text("提前分钟数") },
-                    singleLine = true,
-                    isError = !valid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("custom_offset_input"),
-                )
-                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (valid) "将在任务时间前 $value 分钟响铃" else "请输入 1 - 1440 之间的整数",
+                    "添加后，新建事件时可以直接点选，不用每次输入。",
                     fontSize = 11.sp,
-                    color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else Coral,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { input -> text = input.filter { it.isDigit() }.take(4) },
+                        label = { Text("提前分钟数") },
+                        singleLine = true,
+                        isError = text.isNotEmpty() && !valid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f).testTag("custom_offset_input"),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            if (valid && value != null) {
+                                onAdd(value)
+                                onPick(value)
+                                text = ""
+                            }
+                        },
+                        enabled = valid,
+                        modifier = Modifier.testTag("custom_offset_add"),
+                    ) { Text("添加", color = Teal) }
+                }
+                if (text.isNotEmpty() && !valid) {
+                    Text("请输入 1 - 1440 之间的整数", fontSize = 10.sp, color = Coral)
+                }
+                Spacer(Modifier.height(10.dp))
+                if (offsets.isEmpty()) {
+                    Text(
+                        "还没有添加过常用提前量",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    ChipRow {
+                        offsets.forEach { minutes ->
+                            Row(
+                                Modifier
+                                    .background(
+                                        if (minutes == current) Teal else MaterialTheme.colorScheme.surfaceVariant,
+                                        RoundedCornerShape(14.dp),
+                                    )
+                                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "提前 $minutes 分",
+                                    fontSize = 12.sp,
+                                    color = if (minutes == current) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clickable { onPick(minutes) }
+                                        .testTag("offset_pick_$minutes"),
+                                )
+                                Text(
+                                    "×",
+                                    fontSize = 14.sp,
+                                    color = if (minutes == current) Color.White else Coral,
+                                    modifier = Modifier
+                                        .clickable { onRemove(minutes) }
+                                        .padding(horizontal = 8.dp)
+                                        .testTag("offset_remove_$minutes"),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = { if (valid && value != null) onConfirm(value) },
-                enabled = valid,
-            ) { Text("确定", color = Teal) }
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("offset_done")) {
+                Text("完成", color = Teal)
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+/** H3：自定义重复面板 —— 每隔 N 天/周/月，周可选星期几，可设结束日期。 */
+@Composable
+private fun CustomRepeatPanel(
+    intervalText: String,
+    onIntervalChange: (String) -> Unit,
+    unit: String,
+    onUnitChange: (String) -> Unit,
+    days: Set<Int>,
+    onToggleDay: (Int) -> Unit,
+    endDate: String?,
+    onPickEndDate: () -> Unit,
+    onClearEndDate: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("每隔", fontSize = 12.sp)
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(
+                value = intervalText,
+                onValueChange = { input -> onIntervalChange(input.filter { it.isDigit() }.take(2)) },
+                singleLine = true,
+                isError = intervalText.toIntOrNull()?.let { it in 1..99 } != true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(76.dp).testTag("custom_repeat_interval"),
+            )
+            Spacer(Modifier.width(8.dp))
+            listOf("day" to "天", "week" to "周", "month" to "月").forEach { (value, label) ->
+                ChipPill(label, unit == value, { onUnitChange(value) }, Modifier.testTag("custom_unit_$value"))
+                Spacer(Modifier.width(6.dp))
+            }
+        }
+        if (unit == "week") {
+            Spacer(Modifier.height(8.dp))
+            Text("在星期几", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            ChipRow {
+                (1..7).forEach { day ->
+                    ChipPill(
+                        text = listOf("一", "二", "三", "四", "五", "六", "日")[day - 1],
+                        selected = day in days,
+                        onClick = { onToggleDay(day) },
+                        modifier = Modifier.testTag("custom_weekday_$day"),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (endDate == null) "不设结束日期" else "结束于 $endDate",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            DateTimeChip(if (endDate == null) "设置结束日期" else "修改", onPickEndDate)
+            if (endDate != null) {
+                Spacer(Modifier.width(6.dp))
+                DateTimeChip("清除", onClearEndDate)
+            }
+        }
+    }
+}
+
+/** 横向滚动的胶囊容器（避免引入实验性 FlowRow）。 */
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
 }
 
 @Composable
