@@ -5,12 +5,14 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +64,7 @@ import com.todoforce.app.ui.theme.WeekendRed
  * 导入页（T5）：SAF 选文件 / 粘贴文本 / 宽松模式 / 标准化预览 / 草稿核对表 / 批量入库。
  * Pad 双栏、手机上下堆叠。
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportScreen(
     state: ImportUiState,
@@ -88,7 +93,13 @@ fun ImportScreen(
         onFilePicked(uri, queryDisplayName(context, uri))
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = if (isPad) 28.dp else 16.dp)) {
+    Column(
+        modifier
+            .fillMaxSize()
+            // G3：键盘弹出时把内容整体上让，避免输入框抬起遮住草稿区
+            .imePadding()
+            .padding(horizontal = if (isPad) 28.dp else 16.dp),
+    ) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("导入待办", fontSize = if (isPad) 24.sp else 22.sp, fontWeight = FontWeight.SemiBold)
@@ -136,7 +147,8 @@ fun ImportScreen(
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            // G3：键盘弹出后仍可滚动查看草稿表，聚焦的输入行自动滚入可视区
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imeNestedScroll()) {
                 EntryPane(
                     state = state,
                     onPickFile = { picker.launch(arrayOf("text/*")) },
