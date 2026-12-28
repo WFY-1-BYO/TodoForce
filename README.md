@@ -4,16 +4,23 @@
 
 - minSdk 29（Android 10，覆盖 vivo S7）· targetSdk 34 · 包名 `com.todoforce.app`
 - 适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏）/ vivo S7（强提醒端）
-- 版本：**v1.1**（versionName `1.1` / versionCode `2`）
+- 版本：**v1.2**（versionName `1.2` / versionCode `3`）
 
 ## 版本隔离
 
 | 分支 / 标签 | 说明 |
 | --- | --- |
 | `main` + tag `v1.0.0` | V1.0 基线，冻结不再改动 |
-| `release/v1.1` + tag `v1.1.0` | 本次真机反馈修复版本（F1–F14） |
+| `release/v1.1` + tag `v1.1.0` | V1.1 真机反馈修复（F1–F14），冻结 |
+| `release/v1.2` + tag `v1.2.0` | V1.1 二次真机反馈修复（G1–G5） |
 
-V1.2 的待办项不进入 `release/v1.1`，避免两个版本互相污染。
+## V1.2 修复内容（来自 V1.1 真机测试反馈）
+
+- **G1** 时间精确到分钟：新建事件改为显式「时 : 分」输入（可直接输入 18:30）+ ±5 分钟步进 + 常用时刻快捷项；弹窗内与主弹窗都显示「将在 明天 18:30 提醒」预览，保存值与预览一致。
+- **G2** 导入更简洁：宽松模式新增文本清洗——合并 OCR 软换行、去页眉页脚/页码、去项目符号与序号、去纯符号乱码行、压缩全角空格与零宽字符；任务名只保留可读文字。
+- **G3** 键盘不再遮挡：导入页加 `imePadding` + `imeNestedScroll`，新建事件弹窗内容可滚动并避让键盘，草稿表可滚动查看。
+- **G4** 真正跳转系统页：去掉 `resolveActivity` 预检（Android 11+ 包可见性会误判），改为直接 `startActivity` 并捕获异常逐个回退；说明弹窗按钮统一为「去系统设置」。
+- **G5** 状态实时更新：设置页注册 `ON_RESUME` 观察者，从系统页返回自动刷新；厂商自启动返回后标记为已确认并持久化，待设置数立即变化。
 
 ## V1.1 修复内容（来自真机测试反馈）
 
@@ -45,12 +52,12 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 export ROBOLECTRIC_DEPS_DIR=/path/to/robolectric-deps   # 离线环境可省略
 
-./gradlew testDebugUnitTest      # 89 项单测 / Compose UI 测试
+./gradlew testDebugUnitTest      # 115 项单测 / Compose UI 测试
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # 未签名 release APK（用 apksigner 签）
 ```
 
-签名产物命名：`TodoForce-v1.1-release.apk`。
+签名产物命名：`TodoForce-v1.2-release.apk`。
 
 ## 目录速览
 

@@ -215,7 +215,7 @@ fun SettingsScreen(
                 Text("关于", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "TodoForce v1.1 · 纯本地优先 · 无广告 · 无强制账号\n" +
+                    "TodoForce v1.2 · 纯本地优先 · 无广告 · 无强制账号\n" +
                         "强提醒：AlarmManager.setAlarmClock + 前台服务 + 全屏 Activity",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -41,6 +41,23 @@
 
 - 版本 1.2 / versionCode 3；README + 本文件更新；全量测试 + signed release APK；tag `v1.2.0` + GitHub Release（资产 `TodoForce-v1.2-release.apk`）。
 
+### 修复执行记录（分支 `release/v1.2`）
+
+| ID | 状态 | 提交 | 测试 |
+| --- | --- | --- | --- |
+| G1 | ✅ | `a90cb15` + `e7ade34` | TimeInputModelTest 10 项（含 18:30 闹钟时刻）+ TimeInputContentTest 3 项 |
+| G2 | ✅ | `6222b24` | LooseTextCleanerTest 11 项 + TodoImportParserTest 回归 |
+| G3 | ✅ | `e68d2de` | 编译 + 导入页/弹窗滚动与 imePadding（真机复核） |
+| G4 | ✅ | `9d11a98` | SettingsViewModelTest 跳转 Intent 回归 + 真机跳转 |
+| G5 | ✅ | `9d11a98` | SettingsViewModelTest 自启动状态流转/持久化 + ON_RESUME 刷新 |
+
+实现备注：
+- G1 时间输入改成显式「时 : 分」+ ±5 分钟步进 + 常用时刻（含 18:30），并新增「将在 明天 18:30 提醒」预览；
+  原系统 `TimePickerDialog` 虽到分钟，但在 vivo 上入口是钟面且无回显，用户无法确认是否精确到分钟。
+- G3 的「草稿区搜索框」实为草稿核对表内的行内输入框；根因是 `enableEdgeToEdge` 下没有 `imePadding`，
+  键盘直接盖住 1/3 屏。导入页与新建事件弹窗均已补键盘避让。
+- G5 厂商自启动没有系统 API，返回后按「用户已按引导开启」记入 DataStore，待设置数立即变化。
+
 
 
 ## 0. V1.1 修复清单（真机测试反馈，2026-12-27）
