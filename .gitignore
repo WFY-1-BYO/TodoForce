@@ -16,3 +16,7 @@ local.properties
 *.apk
 release/
 *.jks
+
+# 签名产物
+*.idsig
+dist/
