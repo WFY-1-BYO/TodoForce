@@ -139,10 +139,10 @@ class TodoImportParserTest {
     }
 
     @Test
-    fun `loose mode keeps whole line as title`() {
+    fun `loose mode keeps readable title without date time tokens`() {
         val result = TodoImportParser.parse("2026-12-27 08:00 晨跑", looseMode = true)
         val item = result.items.single()
-        assertEquals("2026-12-27 08:00 晨跑", item.title)
+        assertEquals("晨跑", item.title)
         assertEquals("2026-12-27", item.date)
         assertEquals("08:00", item.time)
     }

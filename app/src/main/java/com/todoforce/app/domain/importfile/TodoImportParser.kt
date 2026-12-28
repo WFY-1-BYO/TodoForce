@@ -67,10 +67,18 @@ object TodoImportParser {
         val effectiveLoose = looseMode || !headerDetected
         val items = mutableListOf<ParsedTodo>()
 
-        body.forEach { (lineNo, rawLine) ->
-            val line = normalizePipes(rawLine.trim())
-            if (isHeaderLine(line) || SEPARATOR_REGEX.matches(line)) return@forEach
-            items += if (effectiveLoose) parseLoose(lineNo, line, warnings) else parseStrict(lineNo, line, warnings)
+        if (effectiveLoose) {
+            // G2：扫描件/OCR 文本先清洗（合行、去页码/项目符号/乱码），再逐条解析
+            val cleaned = LooseTextCleaner.clean(
+                body.map { (lineNo, line) -> LooseTextCleaner.CleanLine(lineNo, normalizePipes(line)) }
+            ).filterNot { isHeaderLine(it.text) }
+            cleaned.forEach { items += parseLoose(it.lineNumber, it.text, warnings) }
+        } else {
+            body.forEach { (lineNo, rawLine) ->
+                val line = normalizePipes(rawLine.trim())
+                if (isHeaderLine(line) || SEPARATOR_REGEX.matches(line)) return@forEach
+                items += parseStrict(lineNo, line, warnings)
+            }
         }
 
         if (!headerDetected && !looseMode) {
@@ -156,7 +164,8 @@ object TodoImportParser {
             line.contains("每月") -> RepeatType.MONTHLY
             else -> RepeatType.NONE
         }
-        val title = line.trim()
+        // G2：任务名只保留可读文字（去掉日期/时间/优先级/重复等已提取的词）
+        val title = LooseTextCleaner.titleOf(line).ifBlank { line.trim() }
         if (title.isBlank()) warnings += "第${lineNo}行：任务名为空，已跳过"
         return ParsedTodo(
             lineNumber = lineNo,
