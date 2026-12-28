@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,8 +104,8 @@ fun NewTodoDialog(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth().testTag("new_todo_dialog"),
         ) {
-            // G3：内容可滚动 + 键盘避让，小屏弹窗里编辑内容/备注不被键盘遮住
-            Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
+            // G3：内容可滚动，小屏弹窗里编辑内容/备注不被键盘遮住
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text("取消", fontSize = 13.sp) }
                     Spacer(Modifier.weight(1f))
@@ -274,86 +275,17 @@ private fun TimeInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    val seeded = remember(initial) { initial ?: TimeInputModel.defaultTime() }
-    var hourText by remember { mutableStateOf(TimeInputModel.split(seeded).first) }
-    var minuteText by remember { mutableStateOf(TimeInputModel.split(seeded).second) }
-    val normalized = TimeInputModel.normalize(hourText, minuteText)
-
-    fun applyTime(value: String) {
-        val (hour, minute) = TimeInputModel.split(value)
-        hourText = hour
-        minuteText = minute
-    }
-
+    var normalized by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("设置时间（精确到分钟）", fontSize = 16.sp) },
         text = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = hourText,
-                        onValueChange = { input -> hourText = input.filter { it.isDigit() }.take(2) },
-                        label = { Text("时") },
-                        singleLine = true,
-                        isError = hourText.toIntOrNull()?.let { it in 0..23 } != true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(80.dp).testTag("time_hour_input"),
-                    )
-                    Text(":", fontSize = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                    OutlinedTextField(
-                        value = minuteText,
-                        onValueChange = { input -> minuteText = input.filter { it.isDigit() }.take(2) },
-                        label = { Text("分") },
-                        singleLine = true,
-                        isError = minuteText.toIntOrNull()?.let { it in 0..59 } != true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(80.dp).testTag("time_minute_input"),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = normalized ?: "--:--",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (normalized != null) Teal else Coral,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "可直接输入 0-23 时、0-59 分，例如 18 时 30 分即为 18:30",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DateTimeChip("-5 分钟", onClick = {
-                        applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), -TimeInputModel.MINUTE_STEP))
-                    })
-                    DateTimeChip("+5 分钟", onClick = {
-                        applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), TimeInputModel.MINUTE_STEP))
-                    })
-                }
-                Spacer(Modifier.height(10.dp))
-
-                Text("常用时刻", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TimeInputModel.QUICK_TIMES.forEach { value ->
-                        ChipPill(value, normalized == value, { applyTime(value) })
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = TimeInputModel.preview(date, normalized, offsetMinutes),
-                    fontSize = 11.sp,
-                    color = if (normalized != null) Teal else Coral,
-                    modifier = Modifier.testTag("time_dialog_preview"),
-                )
-            }
+            TimeInputContent(
+                initial = initial,
+                date = date,
+                offsetMinutes = offsetMinutes,
+                onNormalizedChange = { normalized = it },
+            )
         },
         confirmButton = {
             TextButton(
@@ -363,6 +295,99 @@ private fun TimeInputDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+/** 时间输入本体（抽出来便于在无 Dialog 环境下做 Compose UI 测试）。 */
+@Composable
+internal fun TimeInputContent(
+    initial: String?,
+    date: String?,
+    offsetMinutes: Int,
+    modifier: Modifier = Modifier,
+    onNormalizedChange: (String?) -> Unit = {},
+) {
+    val seeded = remember(initial) { initial ?: TimeInputModel.defaultTime() }
+    var hourText by remember { mutableStateOf(TimeInputModel.split(seeded).first) }
+    var minuteText by remember { mutableStateOf(TimeInputModel.split(seeded).second) }
+    val normalized = TimeInputModel.normalize(hourText, minuteText)
+    SideEffect { onNormalizedChange(normalized) }
+
+    fun applyTime(value: String) {
+        val (hour, minute) = TimeInputModel.split(value)
+        hourText = hour
+        minuteText = minute
+    }
+
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = hourText,
+                onValueChange = { input -> hourText = input.filter { it.isDigit() }.take(2) },
+                label = { Text("时") },
+                singleLine = true,
+                isError = hourText.toIntOrNull()?.let { it in 0..23 } != true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(80.dp).testTag("time_hour_input"),
+            )
+            Text(":", fontSize = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            OutlinedTextField(
+                value = minuteText,
+                onValueChange = { input -> minuteText = input.filter { it.isDigit() }.take(2) },
+                label = { Text("分") },
+                singleLine = true,
+                isError = minuteText.toIntOrNull()?.let { it in 0..59 } != true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(80.dp).testTag("time_minute_input"),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = normalized ?: "--:--",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (normalized != null) Teal else Coral,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "可直接输入 0-23 时、0-59 分，例如 18 时 30 分即为 18:30",
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DateTimeChip("-5 分钟", onClick = {
+                applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), -TimeInputModel.MINUTE_STEP))
+            })
+            DateTimeChip("+5 分钟", onClick = {
+                applyTime(TimeInputModel.step(normalized ?: TimeInputModel.defaultTime(), TimeInputModel.MINUTE_STEP))
+            })
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Text("常用时刻", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TimeInputModel.QUICK_TIMES.forEach { value ->
+                ChipPill(
+                    text = value,
+                    selected = normalized == value,
+                    onClick = { applyTime(value) },
+                    modifier = Modifier.testTag("quick_time_$value"),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = TimeInputModel.preview(date, normalized, offsetMinutes),
+            fontSize = 11.sp,
+            color = if (normalized != null) Teal else Coral,
+            modifier = Modifier.testTag("time_dialog_preview"),
+        )
+    }
 }
 
 /** 预设提前量，其余值视为「自定义」。 */
