@@ -130,6 +130,7 @@ object PeerSync {
                     if (info.deviceId == selfId) continue
                     val ip = packet.address?.hostAddress ?: continue
                     found[info.deviceId] = Peer(ip, info.port, info.name, info.deviceId)
+                    break
                 } catch (_: SocketTimeoutException) {
                     // keep waiting until deadline
                 }
@@ -143,7 +144,7 @@ object PeerSync {
         val localIp = LanSyncHost.localIpv4() ?: return
         val prefix = localIp.substringBeforeLast('.', missingDelimiterValue = "")
         if (prefix.isBlank()) return
-        val pool = Executors.newFixedThreadPool(48)
+        val pool = Executors.newFixedThreadPool(64)
         try {
             val futures = (1..254).mapNotNull { host ->
                 val ip = "$prefix.$host"
@@ -151,8 +152,8 @@ object PeerSync {
                 pool.submit(Callable {
                     val url = URL("http://$ip:${ShareService.PORT}/api/device")
                     val conn = (url.openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 220
-                        readTimeout = 220
+                        connectTimeout = 200
+                        readTimeout = 200
                         requestMethod = "GET"
                     }
                     try {
@@ -174,8 +175,11 @@ object PeerSync {
                     }
                 })
             }
+            val deadline = System.currentTimeMillis() + 2500
             futures.forEach { future ->
-                val peer = runCatching { future.get(700, TimeUnit.MILLISECONDS) }.getOrNull() ?: return@forEach
+                if (found.isNotEmpty()) return@forEach
+                val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(50L)
+                val peer = runCatching { future.get(remaining, TimeUnit.MILLISECONDS) }.getOrNull() ?: return@forEach
                 found[peer.deviceId] = peer
             }
         } finally {
