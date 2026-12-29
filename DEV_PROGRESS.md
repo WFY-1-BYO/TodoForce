@@ -66,6 +66,8 @@
 ### V2.1 收尾
 
 - 版本 2.1 / versionCode 4；README + 本文件更新；全量测试 + signed APK；tag `v2.1.0` + GitHub Release（资产 `TodoForce-v2.1-release.apk`）。
+- 已完成：全量单测 **148 项通过**；`assembleRelease` → zipalign → apksigner 签名，`aapt2` 校验 `versionCode=4 / versionName=2.1`。
+- APK 体积说明：ML Kit 中文识别模型随包（bundled），安装包从 ~21MB 增至 **62MB**；换来的是 vivo 等无 GMS 设备上纯离线可用。若后续更在意体积，可改用按需下载的 `play-services-mlkit-text-recognition-chinese`（需要 GMS + 联网首次下载）。
 
 ---
 
