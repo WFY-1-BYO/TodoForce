@@ -27,6 +27,8 @@ data class UserSettings(
     val aiBaseUrl: String = "",
     val aiApiKey: String = "",
     val aiModel: String = "",
+    /** V2.2：用户自定义铃声的显示名（空 = 使用系统默认闹铃）。 */
+    val customRingtoneName: String = "",
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -45,6 +47,7 @@ class SettingsRepository(private val context: Context) {
         val AI_BASE_URL = stringPreferencesKey("ai_base_url")
         val AI_API_KEY = stringPreferencesKey("ai_api_key")
         val AI_MODEL = stringPreferencesKey("ai_model")
+        val CUSTOM_RINGTONE_NAME = stringPreferencesKey("custom_ringtone_name")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -60,6 +63,7 @@ class SettingsRepository(private val context: Context) {
             aiBaseUrl = prefs[Keys.AI_BASE_URL].orEmpty(),
             aiApiKey = prefs[Keys.AI_API_KEY].orEmpty(),
             aiModel = prefs[Keys.AI_MODEL].orEmpty(),
+            customRingtoneName = prefs[Keys.CUSTOM_RINGTONE_NAME].orEmpty(),
         )
     }
 
@@ -116,6 +120,13 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.AI_BASE_URL] = baseUrl.trim()
             prefs[Keys.AI_API_KEY] = apiKey.trim()
             prefs[Keys.AI_MODEL] = model.trim()
+        }
+    }
+
+    /** V2.2：记录自定义铃声名称（空字符串 = 恢复系统默认）。 */
+    suspend fun setCustomRingtoneName(name: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_RINGTONE_NAME] = name.trim()
         }
     }
 

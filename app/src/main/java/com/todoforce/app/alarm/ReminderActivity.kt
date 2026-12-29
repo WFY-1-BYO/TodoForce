@@ -74,6 +74,8 @@ class ReminderActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ReminderSession.visible.value = true
+        // 全屏页已经可见，收起服务提前铺的悬浮窗兜底层
+        ReminderOverlay.dismiss()
     }
 
     override fun onStop() {

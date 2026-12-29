@@ -120,7 +120,7 @@ object McpProtocol {
                     })
                     put("serverInfo", JSONObject().apply {
                         put("name", "todoforce")
-                        put("version", "2.1.0")
+                        put("version", "2.2.0")
                     })
                 },
             )

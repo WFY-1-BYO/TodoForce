@@ -46,6 +46,10 @@ object QuickAddParser {
     private val REPEAT_SIMPLE = Regex("每天|每日|天天|每周|每星期|每个星期|每月|每个月|每年")
     private val OFFSET_HALF = Regex("提前\\s*半\\s*个?\\s*小时")
     private val OFFSET = Regex("提前\\s*([0-9一二三四五六七八九十两]+)\\s*(分钟|分|个?小时)")
+    /** V2.2：「两分钟后」「半小时后」「1小时后」等相对时间。 */
+    private val TIME_AFTER_HALF_HOUR = Regex("半\\s*个?\\s*小时\\s*(?:后|之后|以后)")
+    private val TIME_AFTER_HOURS = Regex("([0-9一二三四五六七八九十两]+)\\s*个?\\s*(?:小时|钟头)\\s*(?:后|之后|以后)")
+    private val TIME_AFTER_MINUTES = Regex("([0-9一二三四五六七八九十两]+)\\s*分钟\\s*(?:后|之后|以后)")
     private val PRIORITY_HIGH = Regex("非常重要|重要|紧急|加急|高优先")
     private val PRIORITY_LOW = Regex("不急|有空|随时")
     private val RELATIVE_NIGHT = Regex("(今|明|后)晚")
@@ -129,7 +133,22 @@ object QuickAddParser {
             hits += "提前 $offset 分钟"
         }
 
-        // 3) 日期
+        // 3) 相对时间（「两分钟后」等，优先级高于普通日期/时间解析）
+        var relativeMinutes: Int? = null
+        cutter.find(TIME_AFTER_HALF_HOUR)?.let {
+            relativeMinutes = 30
+            hits += "时间：30 分钟后"
+        } ?: cutter.find(TIME_AFTER_HOURS)?.let { m ->
+            val hours = cnNumber(m.groupValues[1]) ?: 0
+            relativeMinutes = hours * 60
+            hits += "时间：$hours 小时后"
+        } ?: cutter.find(TIME_AFTER_MINUTES)?.let { m ->
+            val minutes = cnNumber(m.groupValues[1]) ?: 0
+            relativeMinutes = minutes
+            hits += "时间：$minutes 分钟后"
+        }
+
+        // 4) 日期
         var nightDefault = false
         cutter.find(RELATIVE_NIGHT)?.let { m ->
             date = when (m.groupValues[1]) {
@@ -182,8 +201,8 @@ object QuickAddParser {
             hits += "日期：${candidate.monthValue}月${candidate.dayOfMonth}日"
         }
 
-        // 4) 时间
-        if (time == null) {
+        // 5) 时间
+        if (time == null && relativeMinutes == null) {
             cutter.find(TIME)?.let { m ->
                 val period = m.groupValues[1]
                 val hour = cnNumber(m.groupValues[2]) ?: return@let
@@ -214,7 +233,7 @@ object QuickAddParser {
             hits += "时间：${shifted.format(DateTimeFormatter.ofPattern("HH:mm"))}（晚上）"
         }
 
-        // 5) 优先级
+        // 6) 优先级
         cutter.find(PRIORITY_HIGH)?.let {
             priority = Priority.HIGH
             hits += "优先级：高"
@@ -224,14 +243,24 @@ object QuickAddParser {
         }
 
         val title = cleanTitle(cutter.remaining())
-        // 只说了时间没说日期：今天的这个点已过就顺延到明天
-        val finalDate = when {
-            date == null && time != null -> {
-                val instant = java.time.LocalDateTime.of(today, time)
-                if (instant.isBefore(java.time.LocalDateTime.of(today, now))) today.plusDays(1) else today
+        val finalDate: LocalDate
+        val relative = relativeMinutes
+        if (relative != null) {
+            // 相对分钟数：按当前时分加，跨天自动顺延到明天
+            val target = java.time.LocalDateTime.of(today, now).plusMinutes(relative.toLong())
+            date = target.toLocalDate()
+            time = target.toLocalTime().withSecond(0).withNano(0)
+            finalDate = target.toLocalDate()
+        } else {
+            // 只说了时间没说日期：今天的这个点已过就顺延到明天
+            finalDate = when {
+                date == null && time != null -> {
+                    val instant = java.time.LocalDateTime.of(today, time)
+                    if (instant.isBefore(java.time.LocalDateTime.of(today, now))) today.plusDays(1) else today
+                }
+                date == null -> today
+                else -> date!!
             }
-            date == null -> today
-            else -> date!!
         }
         return Result(
             title = title,

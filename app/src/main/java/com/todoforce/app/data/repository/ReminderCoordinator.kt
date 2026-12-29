@@ -143,6 +143,18 @@ class ReminderCoordinator(
         return snoozed
     }
 
+    /** V2.2：按指定的 snoozeUntil 时间戳重挂稍后闹钟（同步合并后用）。 */
+    suspend fun scheduleSnoozeAt(todo: TodoItem, untilMillis: Long) {
+        val alarm = ReminderAlarm(
+            todoId = todo.id,
+            triggerAt = untilMillis,
+            kind = AlarmKind.EXACT,
+            state = AlarmState.SCHEDULED,
+        )
+        alarmDao.upsert(alarm)
+        gateway.set(alarm, todo.title)
+    }
+
     /** 重复任务完成后生成下一周期实例（P3 能力，MVP 已可用；H3 起支持自定义重复）。 */
     suspend fun createNextRepeat(completed: TodoItem): TodoItem? {
         if (completed.repeatType == RepeatType.NONE) return null

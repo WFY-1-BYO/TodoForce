@@ -17,7 +17,12 @@ import org.json.JSONObject
  *  - POST /mcp         MCP JSON-RPC（initialize / tools/list / tools/call）
  *  - GET  /health      健康检查
  */
-class TodoApi(private val repo: TodoRepository) {
+class TodoApi(
+    private val repo: TodoRepository,
+    private val deviceId: String = "",
+    private val deviceName: String = "TodoForce 设备",
+    private val port: Int = ShareService.PORT,
+) {
 
     fun handle(method: String, rawPath: String, body: String): HttpResponse {
         val path = rawPath.substringBefore('?').ifBlank { "/" }
@@ -29,6 +34,12 @@ class TodoApi(private val repo: TodoRepository) {
                 HttpResponse(200, body = listJson().toString())
 
             method == "POST" && path == "/api/todos" -> createFromJson(body)
+
+            // V2.2：热点互传发现与合并
+            method == "GET" && path == "/api/device" ->
+                HttpResponse(200, body = SyncCodec.encodeDevice(deviceId, deviceName, port))
+
+            method == "POST" && path == "/api/sync" -> handleSync(body)
 
             method == "POST" && (path == "/mcp" || path == "/mcp/") -> {
                 val response = McpProtocol.handle(
@@ -49,6 +60,16 @@ class TodoApi(private val repo: TodoRepository) {
 
             else -> HttpResponse(404, body = """{"error":"not found"}""")
         }
+    }
+
+    private fun handleSync(body: String): HttpResponse {
+        val snapshot = SyncCodec.decodeSnapshot(body)
+            ?: return HttpResponse(400, body = """{"error":"invalid snapshot"}""")
+        val merged = runBlocking(Dispatchers.IO) {
+            repo.mergeFromPeer(snapshot.todos)
+            repo.exportAll()
+        }
+        return HttpResponse(200, body = SyncCodec.encodeSnapshot(deviceId, deviceName, merged))
     }
 
     private fun todos(): List<TodoItem> = runBlocking(Dispatchers.IO) {

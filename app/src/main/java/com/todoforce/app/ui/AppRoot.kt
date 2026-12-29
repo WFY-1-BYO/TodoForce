@@ -93,7 +93,9 @@ import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.ui.today.TodayScreen
 import com.todoforce.app.ui.today.TodayViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("今日", Icons.Filled.Home),
@@ -186,10 +188,6 @@ fun AppRoot() {
 
     // 通知权限（Android 13+）
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    // N2：开热点需要定位权限，拒绝时服务会降级为「共用当前 Wi-Fi」
-    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        ShareService.start(context)
-    }
     val shareState by ShareSession.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -367,19 +365,34 @@ fun AppRoot() {
                         scope.launch { container.settingsRepository.setAiConfig(base, key, model) }
                         Toast.makeText(context, "AI 配置已保存（仅存本机）", Toast.LENGTH_SHORT).show()
                     },
-                    share = shareState,
-                    onToggleShare = {
-                        if (shareState.running) {
-                            ShareService.stop(context)
-                        } else if (
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) !=
-                            PackageManager.PERMISSION_GRANTED
-                        ) {
-                            locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                        } else {
-                            ShareService.start(context)
+                    ringtoneName = userSettings.customRingtoneName,
+                    onPickRingtone = { uri ->
+                        scope.launch {
+                            val name = withContext(Dispatchers.IO) {
+                                com.todoforce.app.alarm.RingtoneStore.import(context, uri)
+                            }
+                            if (name != null) {
+                                container.settingsRepository.setCustomRingtoneName(name)
+                                Toast.makeText(context, "铃声已保存：$name", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "无法读取该音频文件，请换一个 MP3 / M4A / WAV", Toast.LENGTH_LONG).show()
+                            }
                         }
                     },
+                    onClearRingtone = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                com.todoforce.app.alarm.RingtoneStore.clear(context)
+                            }
+                            container.settingsRepository.setCustomRingtoneName("")
+                            Toast.makeText(context, "已恢复系统默认铃声", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    share = shareState,
+                    onToggleShare = {
+                        if (shareState.background) ShareService.stop(context) else ShareService.start(context)
+                    },
+                    onSyncNow = settingsVm::syncNow,
                     modifier = mod,
                 )
             }

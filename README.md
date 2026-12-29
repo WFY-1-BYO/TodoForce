@@ -4,7 +4,7 @@
 
 - minSdk 29（Android 10，覆盖 vivo S7）· targetSdk 34 · 包名 `com.todoforce.app`
 - 适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏）/ vivo S7（强提醒端）
-- 版本：**v2.1**（versionName `2.1` / versionCode `4`）
+- 版本：**v2.2**（versionName `2.2` / versionCode `5`）
 
 ## 版本隔离
 
@@ -13,7 +13,19 @@
 | `main` + tag `v1.0.0` | V1.0 基线，冻结不再改动 |
 | `release/v1.1` + tag `v1.1.0` | V1.1 真机反馈修复（F1–F14），冻结 |
 | `release/v1.2` + tag `v1.2.0` | V1.1 二次真机反馈修复（G1–G5），冻结 |
-| `release/v2.1` + tag `v2.1.0` | V2.1：V1 遗留修复（H1–H3）+ OCR / 互传 / MCP / 小组件 / 自然语言 |
+| `release/v2.1` + tag `v2.1.0` | V2.1：V1 遗留修复（H1–H3）+ OCR / 互传 / MCP / 小组件 / 自然语言，冻结 |
+| `release/v2.2` + tag `v2.2.0` | V2.2：V2.1 真机反馈修复（J1–J8） |
+
+## V2.2 修复内容（来自 V2.1 真机测试反馈）
+
+- **J1 后台自动弹出关铃页**：后台启动被系统拦截时，1.5 秒内用悬浮窗兜底（不再等 20 多秒）；重试 0/1/3/8 秒；点通知本体直接进关铃页；测试前提示缺失的悬浮窗/全屏通知/精确闹钟权限。
+- **J2 自定义铃声**：设置页「提醒铃声」可上传 MP3 / M4A / WAV（只存本机），支持试听、恢复系统默认；起始音量提高、渐强更快，解决「先震动、铃声晚几秒」的体感。
+- **J3 精确时间**：一句话添加支持「两分钟后 / 半小时后 / 2小时后」（跨天自动顺延）；5 分钟测试提醒精确到秒。
+- **J4 图片识别可对照**：导入页保留并显示本次 OCR 图片缩略图，点击看原图；识别原文可展开编辑；OCR 统一按 EXIF 方向与合适尺寸解码。
+- **J5 外部 AI 配置**：接口地址（服务商）与模型改为下拉选择（DeepSeek 默认、OpenAI、通义千问、硅基流动、Kimi、智谱、自定义），配置好后卡片自动折叠；关于页版本号动态显示。
+- **J6 热点一键同步**：手机开系统热点、平板连接（或同一 Wi-Fi），两端打开 TodoForce，任一端点「一键同步」自动发现并双向合并两端待办；不再要求输入 IP 或密码。
+- **J7 MCP 独立入口**：设置页单独「MCP 服务（外部 AI 接入）」卡片，显示端点、一键复制、可展开接入说明；锁屏访问可开「后台常驻互传」。
+- **J8 导入入口**：选择文件 / 粘贴文字 / 拍照识别 / 相册识别改为等宽 2×2 按钮；粘贴弹窗支持一键读取剪贴板。
 
 ## V2.1 内容
 
@@ -67,12 +79,12 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 export ROBOLECTRIC_DEPS_DIR=/path/to/robolectric-deps   # 离线环境可省略
 
-./gradlew testDebugUnitTest      # 115 项单测 / Compose UI 测试
+./gradlew testDebugUnitTest      # 156 项单测 / Compose UI 测试
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # 未签名 release APK（用 apksigner 签）
 ```
 
-签名产物命名：`TodoForce-v1.2-release.apk`。
+签名产物命名：`TodoForce-v2.2-release.apk`。
 
 ## 目录速览
 

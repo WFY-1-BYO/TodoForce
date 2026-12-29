@@ -65,6 +65,8 @@ data class ImportUiState(
     /** N1：本地 OCR 识别中（拍照/相册转文字）。 */
     val ocrLoading: Boolean = false,
     val ocrImageCount: Int = 0,
+    /** V2.2：本次 OCR 导入的原始图片，用于在界面里对照原图与识别结果。 */
+    val ocrImages: List<Uri> = emptyList(),
     /** N1：外部 AI 结构化中（可选能力）。 */
     val aiLoading: Boolean = false,
 ) {
@@ -94,7 +96,11 @@ class ImportViewModel(
 
     fun loadFile(name: String, content: String) {
         _state.value = _state.value.copy(
-            rawText = content, fileName = name, committedCount = null, fileError = null,
+            rawText = content,
+            fileName = name,
+            committedCount = null,
+            fileError = null,
+            ocrImages = emptyList(),
         )
         reparse()
     }
@@ -119,6 +125,7 @@ class ImportViewModel(
                         fileError = null,
                         fileName = name,
                         rawText = verdict.text,
+                        ocrImages = emptyList(),
                     )
                     reparse()
                 }
@@ -161,6 +168,7 @@ class ImportViewModel(
         _state.value = _state.value.copy(
             ocrLoading = true,
             ocrImageCount = uris.size,
+            ocrImages = uris,
             fileError = null,
             committedCount = null,
         )
@@ -172,16 +180,17 @@ class ImportViewModel(
             if (joined.isBlank()) {
                 _state.value = _state.value.copy(
                     ocrLoading = false,
-                    fileError = "没有识别到文字，请换一张更清晰、光线更均匀的图片",
+                    fileError = "没有识别到文字，请对照上方原图换一张更清晰、光线更均匀的照片",
                 )
                 return@launch
             }
             _state.value = _state.value.copy(
                 ocrLoading = false,
-                fileName = if (uris.size > 1) "${uris.size} 张图片识别结果" else "拍照识别结果",
+                fileName = if (uris.size > 1) "${uris.size} 张图片识别结果" else "图片识别结果",
                 rawText = joined,
                 looseMode = true,
                 fileError = null,
+                ocrImages = uris,
             )
             reparse()
         }

@@ -93,6 +93,36 @@ class TodoRepositoryTest {
     )
 
     @Test
+    fun `merge from peer adds new updates newer and keeps local only`() = runBlocking {
+        val local = repo.save(todo(title = "本机独有", date = "2026-12-27", time = "10:00"))
+        val shared = repo.save(todo(title = "旧标题", date = "2026-12-28", time = "09:00"))
+        val remoteNew = TodoItem(
+            id = "remote-new",
+            title = "对端新增",
+            date = "2026-12-29",
+            time = "11:00",
+            updatedAt = 5000L,
+        )
+        val remoteNewer = shared.copy(
+            title = "对端更新后的标题",
+            updatedAt = clock.nowMillis() + 1000,
+        )
+        val remoteOlder = local.copy(title = "过期的旧标题", updatedAt = 1L)
+
+        val result = repo.mergeFromPeer(listOf(remoteNew, remoteNewer, remoteOlder))
+
+        assertEquals(1, result.added)
+        assertEquals(1, result.updated)
+        assertEquals(3, result.total)
+        assertEquals("对端新增", repo.getById("remote-new")?.title)
+        assertEquals("对端更新后的标题", repo.getById(shared.id)?.title)
+        // 本机独有数据不被删除，且更旧的对端版本不会覆盖本机
+        assertEquals("本机独有", repo.getById(local.id)?.title)
+        // 合并后的新任务会注册闹钟
+        assertTrue(db.reminderAlarmDao().getByTodo("remote-new").isNotEmpty())
+    }
+
+    @Test
     fun `save persists and schedules lead plus exact alarms`() = runBlocking {
         val saved = repo.save(todo(offset = 15))
         val alarms = db.reminderAlarmDao().getByTodo(saved.id)

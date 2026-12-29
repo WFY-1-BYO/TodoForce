@@ -1,5 +1,8 @@
 package com.todoforce.app.ui.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,9 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -113,8 +119,12 @@ fun SettingsScreen(
     aiApiKey: String = "",
     aiModel: String = "",
     onSaveAi: (String, String, String) -> Unit = { _, _, _ -> },
+    ringtoneName: String = "",
+    onPickRingtone: (Uri) -> Unit = {},
+    onClearRingtone: () -> Unit = {},
     share: com.todoforce.app.net.ShareState = com.todoforce.app.net.ShareState(),
     onToggleShare: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -205,6 +215,15 @@ fun SettingsScreen(
                 color = Coral,
             )
         }
+        if (!state.quickTestWarning.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "⚠ ${state.quickTestWarning}",
+                fontSize = 11.sp,
+                color = WeekendRed,
+                modifier = Modifier.testTag("quick_test_warning"),
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         SoftCard(Modifier.fillMaxWidth()) {
@@ -240,37 +259,47 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(16.dp))
 
-        // N2/N5：局域网互传 + MCP 服务
-        ShareCard(share = share, onToggle = onToggleShare)
+        // V2.2：自定义提醒铃声
+        RingtoneCard(
+            ringtoneName = ringtoneName,
+            onPickRingtone = onPickRingtone,
+            onClearRingtone = onClearRingtone,
+        )
         Spacer(Modifier.height(16.dp))
 
-        // N1：可选的外部 AI（本地 OCR 已离线可用，这里只是增强）
-        SoftCard(Modifier.fillMaxWidth()) {
-            Column {
-                Text("外部 AI 结构化（可选）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "本地中文 OCR 已可离线识别；若需要更强的整理能力，可填 OpenAI 兼容接口。密钥只保存在本机。",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                AiConfigFields(
-                    baseUrl = aiBaseUrl,
-                    apiKey = aiApiKey,
-                    model = aiModel,
-                    onSave = onSaveAi,
-                )
-            }
-        }
+        // V2.2：热点一键同步 + MCP 服务
+        ShareCard(
+            share = share,
+            syncing = state.syncing,
+            syncMessage = state.syncMessage,
+            onSyncNow = onSyncNow,
+            onToggleShare = onToggleShare,
+        )
+        Spacer(Modifier.height(16.dp))
+        McpCard(share = share)
+        Spacer(Modifier.height(16.dp))
+
+        // N1/V2.2：可选的外部 AI（下拉选择服务商/模型，配置好后可折叠）
+        AiConfigCard(
+            baseUrl = aiBaseUrl,
+            apiKey = aiApiKey,
+            model = aiModel,
+            onSave = onSaveAi,
+        )
         Spacer(Modifier.height(16.dp))
 
         SoftCard(Modifier.fillMaxWidth()) {
             Column {
                 Text("关于", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val versionName = remember {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "2.2"
+                }
                 Text(
-                    "TodoForce v1.2 · 纯本地优先 · 无广告 · 无强制账号\n" +
+                    "TodoForce v$versionName · 纯本地优先 · 无广告 · 无强制账号\n" +
                         "强提醒：AlarmManager.setAlarmClock + 前台服务 + 全屏 Activity",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,116 +342,435 @@ fun SettingsScreen(
     }
 }
 
-/** N1：外部 AI 三项配置（地址 / 密钥 / 模型），保存后立即生效。 */
+/** V2.2：外部 AI 配置——服务商/模型下拉选择，配置好后默认折叠。 */
+private data class AiProviderOption(
+    val name: String,
+    val baseUrl: String,
+    val models: List<String>,
+)
+
+private val AI_PROVIDERS = listOf(
+    AiProviderOption(
+        "DeepSeek（默认）",
+        "https://api.deepseek.com/v1",
+        listOf("deepseek-chat", "deepseek-reasoner"),
+    ),
+    AiProviderOption(
+        "OpenAI",
+        "https://api.openai.com/v1",
+        listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
+    ),
+    AiProviderOption(
+        "通义千问",
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        listOf("qwen-plus", "qwen-turbo", "qwen-max"),
+    ),
+    AiProviderOption(
+        "硅基流动",
+        "https://api.siliconflow.cn/v1",
+        listOf("deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-7B-Instruct"),
+    ),
+    AiProviderOption(
+        "Kimi / Moonshot",
+        "https://api.moonshot.cn/v1",
+        listOf("moonshot-v1-8k", "kimi-k2-0711-preview"),
+    ),
+    AiProviderOption(
+        "智谱 GLM",
+        "https://open.bigmodel.cn/api/paas/v4",
+        listOf("glm-4-flash", "glm-4-plus"),
+    ),
+    AiProviderOption("自定义", "", emptyList()),
+)
+
 @Composable
-private fun AiConfigFields(
+private fun AiConfigCard(
     baseUrl: String,
     apiKey: String,
     model: String,
     onSave: (String, String, String) -> Unit,
 ) {
-    var url by remember(baseUrl) { mutableStateOf(baseUrl) }
+    val configured = baseUrl.isNotBlank() || apiKey.isNotBlank() || model.isNotBlank()
+    var expanded by remember { mutableStateOf(!configured) }
+    var providerIndex by remember {
+        mutableStateOf(
+            AI_PROVIDERS.indexOfFirst { it.baseUrl.isNotBlank() && it.baseUrl == baseUrl }
+                .let { if (it >= 0) it else if (baseUrl.isNotBlank()) AI_PROVIDERS.lastIndex else 0 }
+        )
+    }
+    var url by remember(baseUrl) { mutableStateOf(baseUrl.ifBlank { AI_PROVIDERS.first().baseUrl }) }
     var key by remember(apiKey) { mutableStateOf(apiKey) }
-    var modelName by remember(model) { mutableStateOf(model) }
-    Column {
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("接口地址") },
-            placeholder = { Text("https://api.openai.com/v1") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("ai_base_url"),
+    var modelName by remember(model) {
+        mutableStateOf(model.ifBlank { AI_PROVIDERS.first().models.first() })
+    }
+    var customModel by remember(model) {
+        mutableStateOf(
+            model.isNotBlank() && AI_PROVIDERS.none { it.models.contains(model) }
         )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = key,
-            onValueChange = { key = it },
-            label = { Text("API Key") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth().testTag("ai_api_key"),
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = modelName,
-            onValueChange = { modelName = it },
-            label = { Text("模型") },
-            placeholder = { Text("gpt-4o-mini") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("ai_model"),
-        )
-        Spacer(Modifier.height(6.dp))
-        TextButton(
-            onClick = { onSave(url, key, modelName) },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
-            modifier = Modifier.testTag("ai_save"),
-        ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+    }
+    var providerMenu by remember { mutableStateOf(false) }
+    var modelMenu by remember { mutableStateOf(false) }
+    val provider = AI_PROVIDERS.getOrNull(providerIndex) ?: AI_PROVIDERS.first()
+    val isCustomProvider = provider.baseUrl.isBlank()
+
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded }.testTag("ai_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("外部 AI 结构化（可选）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (configured) "已配置：${provider.name} · ${modelName.ifBlank { "未填模型" }}" else "未配置 · 点击展开",
+                        fontSize = 10.sp,
+                        color = if (configured) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(if (expanded) "收起" else "展开", fontSize = 11.sp, color = Teal)
+            }
+            if (expanded) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "本地中文 OCR 已可离线识别；若需要更强的整理能力，可选一个 OpenAI 兼容接口。密钥只保存在本机。",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                // 服务商 / 接口地址下拉
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { providerMenu = true },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("ai_base_url"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("接口地址（服务商）", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (isCustomProvider) "自定义地址" else "${provider.name} · ${provider.baseUrl}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                        Text("▾", fontSize = 14.sp, color = Teal)
+                    }
+                    DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                        AI_PROVIDERS.forEachIndexed { index, option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(option.name, fontSize = 13.sp)
+                                        if (option.baseUrl.isNotBlank()) {
+                                            Text(option.baseUrl, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    providerMenu = false
+                                    providerIndex = index
+                                    if (option.baseUrl.isNotBlank()) {
+                                        url = option.baseUrl
+                                        if (option.models.isNotEmpty()) {
+                                            modelName = option.models.first()
+                                            customModel = false
+                                        }
+                                    } else {
+                                        customModel = true
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (isCustomProvider) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("自定义接口地址") },
+                        placeholder = { Text("https://api.example.com/v1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("ai_base_url_custom"),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("API Key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth().testTag("ai_api_key"),
+                )
+                Spacer(Modifier.height(6.dp))
+                if (isCustomProvider) {
+                    OutlinedTextField(
+                        value = modelName,
+                        onValueChange = { modelName = it },
+                        label = { Text("模型") },
+                        placeholder = { Text("模型名称") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("ai_model"),
+                    )
+                } else {
+                    Box(Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { modelMenu = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("ai_model"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("模型", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(modelName.ifBlank { "请选择模型" }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            Text("▾", fontSize = 14.sp, color = Teal)
+                        }
+                        DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                            provider.models.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option, fontSize = 13.sp) },
+                                    onClick = {
+                                        modelMenu = false
+                                        modelName = option
+                                        customModel = false
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("自定义模型…", fontSize = 13.sp, color = Teal) },
+                                onClick = {
+                                    modelMenu = false
+                                    customModel = true
+                                },
+                            )
+                        }
+                    }
+                    if (customModel) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = modelName,
+                            onValueChange = { modelName = it },
+                            label = { Text("自定义模型名") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("ai_model_custom"),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                TextButton(
+                    onClick = {
+                        val finalUrl = url.ifBlank { AI_PROVIDERS.first().baseUrl }
+                        val finalModel = modelName.ifBlank { AI_PROVIDERS.first().models.first() }
+                        onSave(finalUrl, key, finalModel)
+                        expanded = false
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("ai_save"),
+                ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+            }
+        }
     }
 }
 
-/** N2/N5：局域网互传 + MCP 卡片。 */
+/** V2.2：自定义提醒铃声（上传 MP3/音频，仅存本机）。 */
 @Composable
-private fun ShareCard(share: com.todoforce.app.net.ShareState, onToggle: () -> Unit) {
+private fun RingtoneCard(
+    ringtoneName: String,
+    onPickRingtone: (Uri) -> Unit,
+    onClearRingtone: () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onPickRingtone(uri)
+    }
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column {
+            Text("提醒铃声", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (ringtoneName.isBlank()) "当前：系统默认闹铃" else "当前：$ringtoneName（自定义）",
+                fontSize = 11.sp,
+                color = if (ringtoneName.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Teal,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "系统铃声有前奏、听起来像延迟？可上传自己的 MP3 / M4A / WAV 作为闹铃，只保存在本机。",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { picker.launch(arrayOf("audio/*")) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                    modifier = Modifier.testTag("pick_ringtone"),
+                ) { Text("选择音频文件", fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = { com.todoforce.app.alarm.RingtoneStore.preview(context) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("preview_ringtone"),
+                ) { Text("试听", fontSize = 12.sp, color = Teal) }
+                if (ringtoneName.isNotBlank()) {
+                    TextButton(
+                        onClick = onClearRingtone,
+                        modifier = Modifier.testTag("clear_ringtone"),
+                    ) { Text("恢复默认", fontSize = 12.sp, color = Coral) }
+                }
+            }
+        }
+    }
+}
+
+/** V2.2：热点一键同步卡片（手机开热点、平板连热点，任一端点一下即可合并待办）。 */
+@Composable
+private fun ShareCard(
+    share: com.todoforce.app.net.ShareState,
+    syncing: Boolean,
+    syncMessage: String?,
+    onSyncNow: () -> Unit,
+    onToggleShare: () -> Unit,
+) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     SoftCard(Modifier.fillMaxWidth()) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("局域网互传 / MCP", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("热点数据互传", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (share.running) "运行中" else "已停止",
+                    if (share.running) "已就绪" else "未启动",
                     fontSize = 11.sp,
                     color = if (share.running) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "手机开热点后，平板/电脑浏览器打开地址即可查看并新增待办；同时提供 MCP 端点给 DeepSeek 等外部 AI 读取。",
+                "手机开热点，平板连接热点（或两台设备连同一 Wi-Fi），两端都打开 TodoForce，任一端点「一键同步」就会自动找到对方并合并两端的待办。",
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (share.running) {
-                Spacer(Modifier.height(6.dp))
-                Text("访问地址：${share.baseUrl ?: "等待网络地址"}", fontSize = 12.sp, color = Teal)
-                Text(
-                    "MCP 端点：${share.baseUrl ?: ""}/mcp",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!share.ssid.isNullOrBlank()) {
-                    Text(
-                        "热点：${share.ssid} / 密码：${share.password ?: "-"}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (share.running && share.baseUrl != null) {
+                Spacer(Modifier.height(4.dp))
+                Text("本机地址：${share.baseUrl}", fontSize = 11.sp, color = Teal)
             }
             if (!share.error.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(share.error, fontSize = 11.sp, color = Coral)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
-                    onClick = onToggle,
+                    onClick = onSyncNow,
+                    enabled = !syncing,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (share.running) Coral else Teal,
-                    ),
-                    modifier = Modifier.testTag("toggle_share"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                    modifier = Modifier.testTag("sync_now"),
                 ) {
-                    Text(if (share.running) "关闭互传" else "开启互传", fontSize = 13.sp)
+                    Text(if (syncing) "正在查找并同步…" else "一键同步", fontSize = 13.sp)
                 }
-                val address = share.baseUrl
-                if (share.running && address != null) {
+                val baseUrl = share.baseUrl
+                if (baseUrl != null) {
                     Spacer(Modifier.width(8.dp))
                     TextButton(
                         onClick = {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(address))
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(baseUrl))
                             android.widget.Toast.makeText(context, "地址已复制", android.widget.Toast.LENGTH_SHORT).show()
                         },
                     ) { Text("复制地址", fontSize = 12.sp, color = Teal) }
+                }
+            }
+            if (!syncMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    syncMessage,
+                    fontSize = 11.sp,
+                    color = if (syncMessage.startsWith("已与")) Teal else Coral,
+                    modifier = Modifier.testTag("sync_message"),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("后台常驻互传（供浏览器 / MCP 锁屏访问）", fontSize = 11.sp)
+                    Text(
+                        "不开也能在 App 前台一键同步；需要锁屏后外部 AI / 浏览器继续访问时再开",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = share.background,
+                    onCheckedChange = { onToggleShare() },
+                    modifier = Modifier.testTag("toggle_share"),
+                )
+            }
+        }
+    }
+}
+
+/** V2.2：独立 MCP 卡片，明确展示端点与接入方式。 */
+@Composable
+private fun McpCard(share: com.todoforce.app.net.ShareState) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var guideExpanded by remember { mutableStateOf(false) }
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("MCP 服务（外部 AI 接入）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (share.running) "可用" else "未启动",
+                    fontSize = 11.sp,
+                    color = if (share.running) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "给 DeepSeek / Harness / WorkBuddy 等支持 MCP 的外部 AI 读取和新建待办。",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val endpoint = share.mcpUrl
+            if (endpoint != null) {
+                Spacer(Modifier.height(6.dp))
+                Text("MCP 端点：$endpoint", fontSize = 12.sp, color = Teal, modifier = Modifier.testTag("mcp_endpoint"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
+                            android.widget.Toast.makeText(context, "MCP 端点已复制", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    ) { Text("复制端点", fontSize = 12.sp, color = Teal) }
+                    TextButton(
+                        onClick = { guideExpanded = !guideExpanded },
+                        modifier = Modifier.testTag("mcp_guide_toggle"),
+                    ) { Text(if (guideExpanded) "收起接入说明" else "查看接入说明", fontSize = 12.sp, color = Teal) }
+                }
+            } else {
+                Spacer(Modifier.height(4.dp))
+                Text("等待网络地址：请先连接 Wi-Fi 或打开热点", fontSize = 11.sp, color = Coral)
+            }
+            if (guideExpanded) {
+                Spacer(Modifier.height(4.dp))
+                val steps = listOf(
+                    "POST $endpoint （JSON-RPC 2.0，无需登录）",
+                    "支持 initialize / tools/list / tools/call / ping",
+                    "工具：list_todos（读取待办）、create_todo（新建待办）",
+                    "客户端配置：类型选 Streamable HTTP / HTTP，地址填上面的端点",
+                    "需要锁屏后也能访问时，打开上方「后台常驻互传」开关",
+                )
+                steps.forEachIndexed { index, step ->
+                    Text(
+                        "${index + 1}. $step",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
                 }
             }
         }

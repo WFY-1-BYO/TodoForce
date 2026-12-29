@@ -41,6 +41,11 @@ data class SettingsUiState(
     val testScheduledAt: String? = null,
     /** H1：立即全屏测试的触发时刻（HH:mm:ss），用于页面回显。 */
     val quickTestAt: String? = null,
+    /** V2.2：立即测试前的权限缺口提示（悬浮窗/全屏通知/精确闹钟）。 */
+    val quickTestWarning: String? = null,
+    /** V2.2：热点一键同步状态。 */
+    val syncing: Boolean = false,
+    val syncMessage: String? = null,
 )
 
 /** 设置/可靠性页（T7/T8）：逐项权限状态 + vivo 保活引导 + 5分钟测试提醒。 */
@@ -113,7 +118,11 @@ class SettingsViewModel(
             ReliabilityItem(
                 key = "overlay",
                 title = "后台弹出界面 / 悬浮窗（必开）",
-                description = if (overlay) "已允许应用悬浮窗，可兜底弹出关铃界面" else "未开启：全屏页被拦时只剩铃声",
+                description = if (overlay) {
+                    "已允许显示在其他应用上层，后台被拦时可兜底弹出关铃界面"
+                } else {
+                    "未开启「显示在其他应用上层 / 悬浮窗」：后台只剩铃声，无法自动弹出关铃页"
+                },
                 granted = overlay,
             ),
             ReliabilityItem(
@@ -159,19 +168,41 @@ class SettingsViewModel(
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    /** 5 分钟后测试提醒：真实落库 + 真实闹钟，走完整强提醒链路。 */
+    /** V2.2：一键查找同热点/同 Wi-Fi 的另一端，合并两端待办。 */
+    fun syncNow() {
+        if (_state.value.syncing) return
+        _state.value = _state.value.copy(syncing = true, syncMessage = "正在查找另一端设备…")
+        viewModelScope.launch {
+            val result = com.todoforce.app.net.PeerSync.sync(context)
+            result.onSuccess { out ->
+                val extra = if (out.added == 0 && out.updated == 0) "两端数据已一致" else "新增 ${out.added} 项，更新 ${out.updated} 项"
+                _state.value = _state.value.copy(
+                    syncing = false,
+                    syncMessage = "已与 ${out.peerName} 同步：$extra（共 ${out.total} 项）",
+                )
+            }.onFailure { error ->
+                _state.value = _state.value.copy(
+                    syncing = false,
+                    syncMessage = error.message ?: "同步失败，请重试",
+                )
+            }
+        }
+    }
+
+    /** 5 分钟后测试提醒：真实落库 + 真实闹钟，走完整强提醒链路；V2.2 精确到秒。 */
     fun scheduleTestReminder() {
         viewModelScope.launch {
-            val target = LocalDateTime.now().plusMinutes(5)
+            val target = LocalDateTime.now().plusMinutes(5).withNano(0)
+            val timeText = target.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
             val item = TodoItem(
                 title = "测试提醒（5分钟后）",
                 date = target.format(DateTimeFormatter.ISO_LOCAL_DATE),
-                time = target.format(DateTimeFormatter.ofPattern("HH:mm")),
+                time = timeText,
                 note = "用于验证全屏、响铃与震动",
             )
             repo.save(item)
             _state.value = _state.value.copy(
-                testScheduledAt = target.format(DateTimeFormatter.ofPattern("HH:mm")),
+                testScheduledAt = timeText,
             )
         }
     }
@@ -205,10 +236,21 @@ class SettingsViewModel(
                 quickTestAt = java.time.LocalTime.now()
                     .plusSeconds(delaySeconds)
                     .format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+                quickTestWarning = quickTestWarnings(),
             )
         } catch (e: SecurityException) {
-            _state.value = _state.value.copy(quickTestAt = null)
+            _state.value = _state.value.copy(quickTestAt = null, quickTestWarning = null)
         }
+    }
+
+    /** V2.2：测试前先把会导致「后台只响铃不弹页」的权限缺口说清楚。 */
+    private fun quickTestWarnings(): String? {
+        val missing = buildList {
+            if (!Settings.canDrawOverlays(context)) add("未开启「显示在其他应用上层 / 悬浮窗」，后台被拦时无法铺关铃界面")
+            if (!fullScreenIntentAllowed()) add("未开启「全屏通知」，锁屏/息屏时可能无法全屏弹出")
+            if (!exactAlarmAllowed()) add("未允许「精确闹钟」，提醒可能延迟")
+        }
+        return missing.takeIf { it.isNotEmpty() }?.joinToString("；")
     }
 
     fun settingsIntent(key: String): Intent? = when (key) {

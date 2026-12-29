@@ -1,8 +1,8 @@
 package com.todoforce.app.net
 
 import android.util.Log
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -75,31 +75,45 @@ class LocalHttpServer(
 
     private fun handleClient(client: Socket) {
         client.soTimeout = 8000
-        val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.UTF_8))
-        val requestLine = reader.readLine() ?: return
+        val input = BufferedInputStream(client.getInputStream())
+
+        // V2.2：按字节读取请求头，正文按 Content-Length 精确读字节（修复中文 UTF-8 按字符读导致阻塞/截断）
+        val headerBytes = ByteArrayOutputStream()
+        var match = 0
+        while (match < 4) {
+            val b = input.read()
+            if (b == -1) break
+            headerBytes.write(b)
+            match = when {
+                b == '\r'.code && (match == 0 || match == 2) -> match + 1
+                b == '\n'.code && (match == 1 || match == 3) -> match + 1
+                else -> 0
+            }
+        }
+        val headerText = headerBytes.toString(Charsets.UTF_8.name())
+        val headerLines = headerText.split("\r\n")
+        val requestLine = headerLines.firstOrNull()?.takeIf { it.isNotBlank() } ?: return
         val parts = requestLine.split(" ")
         if (parts.size < 2) return
         val method = parts[0].uppercase()
         val path = parts[1]
 
         var contentLength = 0
-        while (true) {
-            val header = reader.readLine() ?: break
-            if (header.isBlank()) break
+        headerLines.drop(1).forEach { header ->
             val idx = header.indexOf(':')
             if (idx > 0 && header.substring(0, idx).trim().equals("Content-Length", true)) {
                 contentLength = header.substring(idx + 1).trim().toIntOrNull() ?: 0
             }
         }
         val body = if (contentLength > 0) {
-            val buffer = CharArray(contentLength)
+            val bytes = ByteArray(contentLength)
             var read = 0
             while (read < contentLength) {
-                val count = reader.read(buffer, read, contentLength - read)
+                val count = input.read(bytes, read, contentLength - read)
                 if (count <= 0) break
                 read += count
             }
-            String(buffer, 0, read)
+            String(bytes, 0, read, Charsets.UTF_8)
         } else {
             ""
         }

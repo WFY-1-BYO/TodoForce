@@ -25,7 +25,8 @@ data class PlannedTrigger(val kind: AlarmKind, val atMillis: Long)
 object ReminderPlanner {
 
     val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
+    /** V2.2：支持可选的秒（HH:mm:ss），让「N 分钟后」测试提醒可以精确到秒。 */
+    private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm[:ss]")
 
     fun parseDate(date: String?): LocalDate? {
         if (date.isNullOrBlank()) return null

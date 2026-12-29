@@ -9,7 +9,6 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
-import com.todoforce.app.MainActivity
 import com.todoforce.app.R
 import com.todoforce.app.data.model.AckAction
 
@@ -57,12 +56,6 @@ object ReminderNotifier {
             ReminderActivity.intent(context, todoId, title, timeText, missed),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val content = PendingIntent.getActivity(
-            context,
-            1002,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(context, CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(if (missed) "错过补响：$title" else "提醒：$title")
@@ -75,7 +68,8 @@ object ReminderNotifier {
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
             .setFullScreenIntent(fullScreen, true)
-            .setContentIntent(content)
+            // V2.2：点通知本体也直接进关铃页，而不是只回到首页
+            .setContentIntent(fullScreen)
             .addAction(0, "完成", actionIntent(context, todoId, AckAction.COMPLETE, 2001))
             .addAction(0, "稍后5分钟", actionIntent(context, todoId, AckAction.SNOOZE_5M, 2002))
             .addAction(0, "稍后10分钟", actionIntent(context, todoId, AckAction.SNOOZE_10M, 2004))

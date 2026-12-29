@@ -156,4 +156,35 @@ class QuickAddParserTest {
         val r = parse("   ")
         assertEquals("待办", r.title)
     }
+
+    // V2.2：相对时间（用户实测「两分钟后，回到图书馆」之前被解析成全天）
+    @Test
+    fun `two minutes later relative time`() {
+        val r = parse("两分钟后，回到图书馆")
+        assertEquals("2026-12-29", r.date)
+        assertEquals("10:02", r.time)
+        assertEquals("回到图书馆", r.title)
+    }
+
+    @Test
+    fun `half hour later relative time`() {
+        val r = parse("半小时后喝水")
+        assertEquals("10:30", r.time)
+        assertEquals("喝水", r.title)
+    }
+
+    @Test
+    fun `two hours later relative time`() {
+        val r = parse("2小时后 开会")
+        assertEquals("12:00", r.time)
+        assertEquals("开会", r.title)
+    }
+
+    @Test
+    fun `relative minutes cross midnight`() {
+        val r = QuickAddParser.parse("20分钟后 睡觉", LocalDate.of(2026, 12, 29), LocalTime.of(23, 50))
+        assertEquals("2026-12-30", r.date)
+        assertEquals("00:10", r.time)
+        assertEquals("睡觉", r.title)
+    }
 }

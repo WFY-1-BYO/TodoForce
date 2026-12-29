@@ -98,4 +98,55 @@ class TodoRepository(
     }
 
     suspend fun count(): Int = todoDao.count()
+
+    /** V2.2：热点同步用，导出全量待办。 */
+    suspend fun exportAll(): List<TodoItem> = todoDao.getAll()
+
+    /**
+     * V2.2：把对端快照按 id + updatedAt 合并进本机（LWW），并重新注册/取消提醒。
+     * 不删除本机独有数据，保证两端最终并集一致。
+     */
+    suspend fun mergeFromPeer(remote: List<TodoItem>): SyncMergeResult {
+        val localById = todoDao.getAll().associateBy { it.id }
+        var added = 0
+        var updated = 0
+        val changed = mutableListOf<TodoItem>()
+        remote.forEach { incoming ->
+            val existing = localById[incoming.id]
+            if (existing == null) {
+                added++
+                changed += incoming.copy(
+                    title = incoming.title.trim().ifBlank { "未命名任务" },
+                    createdAt = if (incoming.createdAt == 0L) clock.nowMillis() else incoming.createdAt,
+                    updatedAt = if (incoming.updatedAt == 0L) clock.nowMillis() else incoming.updatedAt,
+                )
+            } else if (incoming.updatedAt > existing.updatedAt) {
+                updated++
+                changed += incoming.copy(
+                    title = incoming.title.trim().ifBlank { "未命名任务" },
+                    createdAt = if (incoming.createdAt == 0L) existing.createdAt else incoming.createdAt,
+                )
+            }
+        }
+        if (changed.isNotEmpty()) {
+            todoDao.upsertAll(changed)
+            changed.forEach { item ->
+                when (item.status) {
+                    TodoStatus.PENDING -> coordinator.scheduleFor(item)
+                    TodoStatus.SNOOZED -> {
+                        coordinator.cancelScheduled(item.id)
+                        val until = item.snoozeUntil
+                        if (until != null && until > clock.nowMillis()) {
+                            coordinator.scheduleSnoozeAt(item, until)
+                        }
+                    }
+                    else -> coordinator.cancelScheduled(item.id)
+                }
+            }
+        }
+        return SyncMergeResult(added = added, updated = updated, total = todoDao.count())
+    }
 }
+
+/** V2.2：对端合并结果（新增 / 更新 / 合并后总数）。 */
+data class SyncMergeResult(val added: Int, val updated: Int, val total: Int)

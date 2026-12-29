@@ -66,13 +66,13 @@ class ReminderService : Service() {
     private val rampRunnable = object : Runnable {
         override fun run() {
             rampStep++
-            val level = (0.25f + rampStep * 0.09f).coerceAtMost(1f)
+            val level = (START_VOLUME + rampStep * 0.1f).coerceAtMost(1f)
             try {
                 player?.setVolume(level, level)
             } catch (e: IllegalStateException) {
                 Log.w("ReminderService", "setVolume failed", e)
             }
-            if (rampStep < 9) handler.postDelayed(this, 1200)
+            if (rampStep < 5) handler.postDelayed(this, 800)
         }
     }
 
@@ -159,28 +159,47 @@ class ReminderService : Service() {
 
     private fun playAlarmSound() {
         requestAudioFocus()
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        try {
-            if (uri != null) {
+        // V2.2：优先播放用户上传的自定义铃声；没有则回退系统默认闹铃
+        val custom = RingtoneStore.customFile(this)
+        if (custom != null) {
+            try {
                 player = MediaPlayer().apply {
                     setAudioAttributes(RingRoute.attributes(headphones))
-                    setDataSource(this@ReminderService, uri)
+                    setDataSource(custom.absolutePath)
                     isLooping = true
                     prepare()
-                    setVolume(0.25f, 0.25f)
+                    setVolume(START_VOLUME, START_VOLUME)
                     start()
                 }
+            } catch (e: Exception) {
+                Log.e("ReminderService", "custom ringtone failed, fallback to default", e)
+                releasePlayer()
             }
-        } catch (e: Exception) {
-            Log.e("ReminderService", "MediaPlayer failed, fallback to ToneGenerator", e)
-            releasePlayer()
+        }
+        if (player == null) {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            try {
+                if (uri != null) {
+                    player = MediaPlayer().apply {
+                        setAudioAttributes(RingRoute.attributes(headphones))
+                        setDataSource(this@ReminderService, uri)
+                        isLooping = true
+                        prepare()
+                        setVolume(START_VOLUME, START_VOLUME)
+                        start()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ReminderService", "MediaPlayer failed, fallback to ToneGenerator", e)
+                releasePlayer()
+            }
         }
         if (player == null) {
             startToneLoop()
         }
         rampStep = 0
-        handler.postDelayed(rampRunnable, 1200)
+        handler.postDelayed(rampRunnable, 800)
     }
 
     /** 兜底：设备无闹铃资源时用系统音调间歇鸣响。 */
@@ -238,21 +257,26 @@ class ReminderService : Service() {
         wakeLock = lock
     }
 
-    /** 全屏弹出：锁屏/息屏由 fullScreenIntent 兜底，其余场景多次重试拉起，最后悬浮窗兜底。 */
+    /** 全屏弹出：锁屏/息屏由 fullScreenIntent 兜底，其余场景多次重试拉起，悬浮窗快速兜底。 */
     private var fullScreenAttempt = 0
 
-    /** H1 重试节奏：0s / 1s / 5s / 15s，覆盖后台启动被拦后系统稍后放行的场景。 */
+    /** 重试节奏：0s / 1s / 3s / 8s，覆盖后台启动被拦后系统稍后放行的场景。 */
     private val fullScreenRunnable = object : Runnable {
         override fun run() {
             if (!ReminderSession.active.value) return
-            if (ReminderSession.visible.value) return
+            if (ReminderSession.visible.value) {
+                ReminderOverlay.dismiss()
+                return
+            }
             ReminderLauncher.launch(this@ReminderService, currentTodoId, currentTitle, currentTimeText)
             fullScreenAttempt++
+            if (fullScreenAttempt == 1) {
+                // V2.2：后台 startActivity 被系统静默拦截时，不能等 20 多秒才兜底；
+                // 1.5 秒内全屏页还没可见就直接铺悬浮窗（需已授权「显示在其他应用上层」）。
+                handler.postDelayed(overlayRunnable, OVERLAY_FALLBACK_DELAY_MS)
+            }
             if (fullScreenAttempt < FULL_SCREEN_DELAYS.size) {
                 handler.postDelayed(this, FULL_SCREEN_DELAYS[fullScreenAttempt])
-            } else {
-                // 4 次拉起后给页面一点显示时间，仍不可见就上悬浮窗
-                handler.postDelayed(overlayRunnable, 2000L)
             }
         }
     }
@@ -261,6 +285,7 @@ class ReminderService : Service() {
         override fun run() {
             if (!ReminderSession.active.value) return
             if (ReminderSession.visible.value) return
+            if (ReminderOverlay.isShowing()) return
             if (ReminderOverlay.canShow(this@ReminderService)) {
                 ReminderOverlay.show(
                     this@ReminderService,
@@ -347,7 +372,13 @@ class ReminderService : Service() {
         const val EXTRA_MISSED = "extra_missed"
 
         /** H1：全屏页拉起重试节奏（毫秒）。 */
-        private val FULL_SCREEN_DELAYS = longArrayOf(0L, 1000L, 5000L, 15000L)
+        private val FULL_SCREEN_DELAYS = longArrayOf(0L, 1000L, 3000L, 8000L)
+
+        /** V2.2：后台启动被拦时，多久后改用悬浮窗兜底（毫秒）。 */
+        private const val OVERLAY_FALLBACK_DELAY_MS = 1500L
+
+        /** V2.2：起始音量调高，避免渐强听起来像「铃声延迟几秒」。 */
+        private const val START_VOLUME = 0.55f
 
         fun start(context: Context, todoId: String, title: String, timeText: String, missed: Boolean = false) {
             val intent = Intent(context, ReminderService::class.java).apply {

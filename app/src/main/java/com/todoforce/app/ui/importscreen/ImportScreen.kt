@@ -1,11 +1,13 @@
 package com.todoforce.app.ui.importscreen
 
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,24 +38,34 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.RepeatType
 import com.todoforce.app.ui.components.SoftCard
@@ -86,8 +99,10 @@ fun ImportScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var showPaste by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
+    var previewImage by remember { mutableStateOf<Uri?>(null) }
 
     // 只接受文本类 MIME：图片等二进制文件不再出现在选择器里
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -150,13 +165,14 @@ fun ImportScreen(
                 Column(Modifier.weight(0.42f)) {
                     EntryPane(
                         state = state,
-                        onPickFile = { picker.launch(arrayOf("text/*")) },
+                        onPickFile = { picker.launch(arrayOf("text/*", "application/octet-stream")) },
                         onPaste = { showPaste = true },
                         onLooseChange = onLooseChange,
                         onTextChange = onTextChange,
                         onTakePhoto = takePhoto,
                         onPickPhoto = pickPhoto,
                         onAiEnhance = onAiEnhance,
+                        onPreviewImage = { previewImage = it },
                     )
                 }
                 Spacer(Modifier.width(20.dp))
@@ -180,13 +196,14 @@ fun ImportScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imeNestedScroll()) {
                 EntryPane(
                     state = state,
-                    onPickFile = { picker.launch(arrayOf("text/*")) },
+                    onPickFile = { picker.launch(arrayOf("text/*", "application/octet-stream")) },
                     onPaste = { showPaste = true },
                     onLooseChange = onLooseChange,
                     onTextChange = onTextChange,
                     onTakePhoto = takePhoto,
                     onPickPhoto = pickPhoto,
                     onAiEnhance = onAiEnhance,
+                    onPreviewImage = { previewImage = it },
                 )
                 Spacer(Modifier.height(16.dp))
                 DraftPane(
@@ -211,12 +228,25 @@ fun ImportScreen(
             onDismissRequest = { showPaste = false },
             title = { Text("粘贴导入文本") },
             text = {
-                OutlinedTextField(
-                    value = pasteText,
-                    onValueChange = { pasteText = it },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-                    placeholder = { Text("任务名 | 日期 | 时间 | 优先级 | 重复 | 备注") },
-                )
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("可先复制一段文字，再点右侧一键读入", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = {
+                                val text = clipboard.getText()?.text
+                                if (!text.isNullOrBlank()) pasteText = text
+                            },
+                            modifier = Modifier.testTag("paste_from_clipboard"),
+                        ) { Text("读取剪贴板", fontSize = 11.sp, color = Teal) }
+                    }
+                    OutlinedTextField(
+                        value = pasteText,
+                        onValueChange = { pasteText = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                        placeholder = { Text("任务名 | 日期 | 时间 | 优先级 | 重复 | 备注") },
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -227,6 +257,25 @@ fun ImportScreen(
             },
             dismissButton = { TextButton(onClick = { showPaste = false }) { Text("取消") } },
         )
+    }
+
+    // V2.2：点击缩略图查看原图，便于和识别结果逐字对照
+    previewImage?.let { uri ->
+        Dialog(onDismissRequest = { previewImage = null }) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.Black) {
+                Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    UriImage(
+                        uri = uri,
+                        maxSize = 1600,
+                        modifier = Modifier.fillMaxWidth().height(420.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    TextButton(onClick = { previewImage = null }) {
+                        Text("关闭", fontSize = 13.sp, color = Color.White)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -240,6 +289,7 @@ private fun EntryPane(
     onTakePhoto: () -> Unit = {},
     onPickPhoto: () -> Unit = {},
     onAiEnhance: () -> Unit = {},
+    onPreviewImage: (Uri) -> Unit = {},
 ) {
     var showRaw by remember { mutableStateOf(false) }
     Column {
@@ -253,12 +303,15 @@ private fun EntryPane(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Button(
                         onClick = onPickFile,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal),
-                        modifier = Modifier.testTag("pick_file"),
+                        modifier = Modifier.weight(1f).testTag("pick_file"),
                     ) { Text("选择文件", fontSize = 13.sp) }
                     Button(
                         onClick = onPaste,
@@ -267,12 +320,15 @@ private fun EntryPane(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-                        modifier = Modifier.testTag("paste_text"),
+                        modifier = Modifier.weight(1f).testTag("paste_text"),
                     ) { Text("粘贴文字", fontSize = 13.sp) }
                 }
                 Spacer(Modifier.height(8.dp))
                 // N1：图片转待办（本地离线 OCR）
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Button(
                         onClick = onTakePhoto,
                         enabled = !state.ocrLoading,
@@ -281,7 +337,7 @@ private fun EntryPane(
                             containerColor = Teal.copy(alpha = 0.12f),
                             contentColor = Teal,
                         ),
-                        modifier = Modifier.testTag("ocr_camera"),
+                        modifier = Modifier.weight(1f).testTag("ocr_camera"),
                     ) { Text("拍照识别", fontSize = 13.sp) }
                     Button(
                         onClick = onPickPhoto,
@@ -291,12 +347,12 @@ private fun EntryPane(
                             containerColor = Teal.copy(alpha = 0.12f),
                             contentColor = Teal,
                         ),
-                        modifier = Modifier.testTag("ocr_gallery"),
+                        modifier = Modifier.weight(1f).testTag("ocr_gallery"),
                     ) { Text("相册识别", fontSize = 13.sp) }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "本地离线 OCR（中文），照片不出本机；识别后按宽松模式自动断句",
+                    "本地离线 OCR（中文），照片不出本机；识别后按宽松模式自动断句，可对照原图修改原文",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -350,6 +406,35 @@ private fun EntryPane(
                         modifier = Modifier.testTag("import_error"),
                     )
                 }
+                // V2.2：展示已导入的图片，点击可看原图，方便和识别结果逐条对照
+                if (state.ocrImages.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "已导入 ${state.ocrImages.size} 张图片（点击看原图对照）",
+                        fontSize = 10.sp,
+                        color = Teal,
+                        modifier = Modifier.testTag("ocr_images_label"),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.ocrImages.forEachIndexed { index, uri ->
+                            UriImage(
+                                uri = uri,
+                                maxSize = 320,
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { onPreviewImage(uri) }
+                                    .testTag("ocr_image_$index"),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -386,7 +471,13 @@ private fun EntryPane(
                         modifier = Modifier.testTag("toggle_raw_text"),
                     ) {
                         Text(
-                            if (showRaw) "收起原始文本（$lines 行）" else "查看原始文本（$lines 行）",
+                            if (showRaw) {
+                                "收起原始文本（$lines 行）"
+                            } else if (state.ocrImages.isNotEmpty()) {
+                                "查看/编辑识别原文（$lines 行）"
+                            } else {
+                                "查看原始文本（$lines 行）"
+                            },
                             fontSize = 11.sp,
                             color = Teal,
                         )
@@ -749,6 +840,51 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
         }
     }.getOrNull() ?: uri.lastPathSegment ?: "导入文件"
 }
+
+/** V2.2：按需缩略解码本地/相册图片，避免大图 OOM。 */
+@Composable
+private fun UriImage(
+    uri: Uri,
+    maxSize: Int,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, uri, maxSize) {
+        value = withContext(Dispatchers.IO) { decodeScaledBitmap(context, uri, maxSize) }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val current = bitmap
+        if (current != null) {
+            Image(
+                bitmap = current,
+                contentDescription = "已导入图片",
+                contentScale = contentScale,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            Text("…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun decodeScaledBitmap(context: Context, uri: Uri, maxSize: Int): ImageBitmap? = runCatching {
+    val source = ImageDecoder.createSource(context.contentResolver, uri)
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val width = info.size.width
+        val height = info.size.height
+        val longest = maxOf(width, height, 1)
+        if (longest > maxSize) {
+            val scale = maxSize.toFloat() / longest
+            decoder.setTargetSize(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+            )
+        }
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    bitmap.asImageBitmap()
+}.getOrNull()
 
 /** N1：给系统相机准备一个可写的缓存文件 Uri（FileProvider）。 */
 private fun createCameraUri(context: Context): Uri {

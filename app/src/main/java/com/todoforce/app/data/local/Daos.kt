@@ -37,6 +37,9 @@ interface TodoDao {
     @Query("SELECT * FROM todo_items WHERE id = :id")
     suspend fun getById(id: String): TodoItem?
 
+    @Query("SELECT * FROM todo_items")
+    suspend fun getAll(): List<TodoItem>
+
     @Query("SELECT * FROM todo_items WHERE status = 'PENDING' AND date IS NOT NULL AND time IS NOT NULL")
     suspend fun getScheduledPending(): List<TodoItem>
 

@@ -33,12 +33,16 @@ object TimeInputModel {
         return "%02d:%02d".format(hour, minute)
     }
 
-    /** 解析 "HH:mm" / "H:mm"；非法返回 null。 */
+    /** 解析 "HH:mm" / "H:mm"（兼容 HH:mm:ss，秒被忽略）；非法返回 null。 */
     fun parseTime(time: String?): LocalTime? {
         if (time.isNullOrBlank()) return null
         val parts = time.trim().split(":")
-        if (parts.size != 2) return null
+        if (parts.size != 2 && parts.size != 3) return null
         val normalized = normalize(parts[0], parts[1]) ?: return null
+        if (parts.size == 3) {
+            val second = parts[2].toIntOrNull() ?: return null
+            if (second !in 0..59) return null
+        }
         return try {
             LocalTime.parse(normalized)
         } catch (e: DateTimeParseException) {
