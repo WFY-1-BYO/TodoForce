@@ -113,6 +113,8 @@ fun SettingsScreen(
     aiApiKey: String = "",
     aiModel: String = "",
     onSaveAi: (String, String, String) -> Unit = { _, _, _ -> },
+    share: com.todoforce.app.net.ShareState = com.todoforce.app.net.ShareState(),
+    onToggleShare: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -238,6 +240,10 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(16.dp))
 
+        // N2/N5：局域网互传 + MCP 服务
+        ShareCard(share = share, onToggle = onToggleShare)
+        Spacer(Modifier.height(16.dp))
+
         // N1：可选的外部 AI（本地 OCR 已离线可用，这里只是增强）
         SoftCard(Modifier.fillMaxWidth()) {
             Column {
@@ -351,6 +357,75 @@ private fun AiConfigFields(
             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
             modifier = Modifier.testTag("ai_save"),
         ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+    }
+}
+
+/** N2/N5：局域网互传 + MCP 卡片。 */
+@Composable
+private fun ShareCard(share: com.todoforce.app.net.ShareState, onToggle: () -> Unit) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("局域网互传 / MCP", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (share.running) "运行中" else "已停止",
+                    fontSize = 11.sp,
+                    color = if (share.running) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "手机开热点后，平板/电脑浏览器打开地址即可查看并新增待办；同时提供 MCP 端点给 DeepSeek 等外部 AI 读取。",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (share.running) {
+                Spacer(Modifier.height(6.dp))
+                Text("访问地址：${share.baseUrl ?: "等待网络地址"}", fontSize = 12.sp, color = Teal)
+                Text(
+                    "MCP 端点：${share.baseUrl ?: ""}/mcp",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!share.ssid.isNullOrBlank()) {
+                    Text(
+                        "热点：${share.ssid} / 密码：${share.password ?: "-"}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!share.error.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(share.error, fontSize = 11.sp, color = Coral)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onToggle,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (share.running) Coral else Teal,
+                    ),
+                    modifier = Modifier.testTag("toggle_share"),
+                ) {
+                    Text(if (share.running) "关闭互传" else "开启互传", fontSize = 13.sp)
+                }
+                val address = share.baseUrl
+                if (share.running && address != null) {
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(address))
+                            android.widget.Toast.makeText(context, "地址已复制", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    ) { Text("复制地址", fontSize = 12.sp, color = Teal) }
+                }
+            }
+        }
     }
 }
 

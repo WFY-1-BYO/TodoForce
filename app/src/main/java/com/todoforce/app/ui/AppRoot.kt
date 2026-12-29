@@ -77,6 +77,8 @@ import com.todoforce.app.alarm.ReminderService
 import com.todoforce.app.data.prefs.UserSettings
 import com.todoforce.app.domain.ocr.OcrAiEnhancer
 import com.todoforce.app.domain.ocr.OcrEngine
+import com.todoforce.app.net.ShareService
+import com.todoforce.app.net.ShareSession
 import com.todoforce.app.ui.calendar.CalendarScreen
 import com.todoforce.app.ui.calendar.CalendarViewModel
 import com.todoforce.app.ui.focus.FocusScreen
@@ -184,6 +186,11 @@ fun AppRoot() {
 
     // 通知权限（Android 13+）
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // N2：开热点需要定位权限，拒绝时服务会降级为「共用当前 Wi-Fi」
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        ShareService.start(context)
+    }
+    val shareState by ShareSession.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -359,6 +366,19 @@ fun AppRoot() {
                     onSaveAi = { base, key, model ->
                         scope.launch { container.settingsRepository.setAiConfig(base, key, model) }
                         Toast.makeText(context, "AI 配置已保存（仅存本机）", Toast.LENGTH_SHORT).show()
+                    },
+                    share = shareState,
+                    onToggleShare = {
+                        if (shareState.running) {
+                            ShareService.stop(context)
+                        } else if (
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                        } else {
+                            ShareService.start(context)
+                        }
                     },
                     modifier = mod,
                 )

@@ -66,7 +66,7 @@ class ImportViewModelTest {
         val clock = AppClock { fixedMillis }
         val coordinator = ReminderCoordinator(db.todoDao(), db.reminderAlarmDao(), FakeAlarmGateway(), clock, zone)
         repo = TodoRepository(db.todoDao(), db.reminderAlarmDao(), coordinator, clock)
-        vm = ImportViewModel(repo, UnconfinedTestDispatcher())
+        vm = ImportViewModel(repo, io = UnconfinedTestDispatcher())
     }
 
     @After

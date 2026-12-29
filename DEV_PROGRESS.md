@@ -53,6 +53,8 @@
 | N3 | ✅ | `TodayWidgetProvider` + `RemoteViews`（今日待办 ≤5 条 + 今日完成数 + 最近倒数日）；点标题进 App、点 ○ 走 `ACTION_TOGGLE` 广播完成并即时刷新；`WidgetData` 纯函数快照单测覆盖排序/上限/倒数日 |
 | N4 | ✅ | `QuickAddParser` 纯规则中文解析（相对日期/周几/月日/N天后、上午下午点分/半刻/冒号、每天/每周一三五/每隔N天周月、提前N分钟、重要/不急），未给日期默认今天、时间已过顺延明天；今日页新增「一句话添加」入口 + 实时预览弹窗；18 条句式单测 |
 | N1 | ✅ | 导入页新增「拍照识别 / 相册识别」：ML Kit `text-recognition-chinese:16.0.0`（bundled，离线，飞行模式可用）→ 文本 → 宽松模式自动断句清洗 → 草稿核对入库；相机走 FileProvider 缓存，相册走 Photo Picker，均无需存储/CAMERA 权限；可选外部 AI（OpenAI 兼容，`OcrAiEnhancer` + 设置页三项配置，Key 只存本机）把原文整理成规范 6 列 |
+| N2 | ✅ | `ShareService`（前台服务，connectedDevice）+ `LocalHttpServer`（ServerSocket:8765）：`GET /` 浏览器版列表+新增表单、`GET/POST /api/todos`、`GET /health`；`startLocalOnlyHotspot` 自建热点并显示 SSID/密码/IP，无定位权限时降级为「共用当前 Wi-Fi」并提示；设置页可开启/关闭、复制地址 |
+| N5 | ✅ | `McpProtocol` 纯逻辑 JSON-RPC：`initialize` / `tools/list`（list_todos、create_todo）/ `tools/call` / `ping`，通知类请求回 202；`POST /mcp` 暴露给 DeepSeek 等外部 AI；7 项单测覆盖协议方法、工具列表、读/建待办与错误码 |
 
 ### 技术约束与已知影响
 
