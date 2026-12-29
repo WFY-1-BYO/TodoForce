@@ -321,7 +321,7 @@ private fun parseDurationInput(input: String): Int? {
     return (minutes * 60).takeIf { minutes in 1..999 }
 }
 
-/** 倒计时页常亮 + 隐藏系统栏。 */
+/** 倒计时页常亮 + 隐藏系统栏 + 最低亮度（V2.3：纯黑 OLED 省电）。 */
 @Composable
 private fun KeepScreenOnAndImmersive() {
     val view = LocalView.current
@@ -330,6 +330,10 @@ private fun KeepScreenOnAndImmersive() {
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (window != null) {
+            // V2.3：全黑背景下把屏幕亮度压到最低，降低背光/发光功耗（接近息屏观感）
+            val params = window.attributes
+            params.screenBrightness = MIN_FOCUS_BRIGHTNESS
+            window.attributes = params
             WindowCompat.setDecorFitsSystemWindows(window, false)
             WindowInsetsControllerCompat(window, view).apply {
                 hide(WindowInsetsCompat.Type.systemBars())
@@ -339,9 +343,15 @@ private fun KeepScreenOnAndImmersive() {
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (window != null) {
+                // 退出沉浸页恢复系统自动亮度
+                val params = window.attributes
+                params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = params
                 WindowInsetsControllerCompat(window, view).show(WindowInsetsCompat.Type.systemBars())
                 WindowCompat.setDecorFitsSystemWindows(window, true)
             }
         }
     }
 }
+
+private const val MIN_FOCUS_BRIGHTNESS = 0.01f

@@ -239,6 +239,12 @@ fun AppRoot() {
                     onEditRepeat = importVm::editRepeat,
                     onOcrImages = importVm::recognizeImages,
                     onAiEnhance = importVm::enhanceWithAi,
+                    aiConfigured = userSettings.aiBaseUrl.isNotBlank() && userSettings.aiModel.isNotBlank(),
+                    aiSummary = userSettings.aiModel.ifBlank { userSettings.aiBaseUrl },
+                    onOpenAiSettings = {
+                        showImport = false
+                        tab = Tab.SETTINGS
+                    },
                     onCommit = {                        importVm.commit { count ->
                             if (count > 0) {
                                 val unscheduled = importVm.state.value.committedUnscheduled
@@ -392,7 +398,9 @@ fun AppRoot() {
                     onToggleShare = {
                         if (shareState.background) ShareService.stop(context) else ShareService.start(context)
                     },
-                    onSyncNow = settingsVm::syncNow,
+                    onSyncNow = { settingsVm.syncNow() },
+                    onSyncManual = { host -> settingsVm.syncNow(host) },
+                    onTestMcp = settingsVm::testMcpConnection,
                     modifier = mod,
                 )
             }

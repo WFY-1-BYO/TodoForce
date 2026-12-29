@@ -32,10 +32,21 @@ object LooseTextCleaner {
         """^\s*(?:[•·●○◦▪▫■□◆◇★☆※*>]+|[-–—]\s+|\d{1,2}\s*[.、)）]\s*|[（(]\s*\d{1,2}\s*[)）]\s*|[一二三四五六七八九十]{1,3}\s*[、.]\s*)\s*"""
     )
 
+    /** V2.3：OCR 常把复选框识别成「口 / □ / 白」等，行首带空格时剥掉 */
+    private val CHECKBOX_PREFIX = Regex("""^\s*(?:[□☐☑☒✓✔]\s*|口\s+|白\s+)""")
+
+    /** V2.3：OCR 把时间列识别成「10、40」「10，40」时规范成 10:40 */
+    private val OCR_TIME_COMMA = Regex("""^(\d{1,2})\s*[、,，]\s*(\d{2})(?=\s|$)""")
+
+    /** V2.3：标题 / 表头 / 元信息行（学生待办清单、日期姓名学号等）不应当成待办 */
+    private val HEADER_TITLE = Regex("""(待办|任务).{0,3}(清单|清平|清單|列表)|待\s*清\s*[单平單]""")
+    private val META_WORDS = listOf("日期", "姓名", "学号", "班级", "专业", "备注", "优先级", "序号", "完成情况")
+    private val HEADER_ONLY = setOf("任务", "任务名", "事项", "内容", "日期", "时间", "优先级", "重复", "备注", "完成", "状态")
+
     /** 冒号型字段行（时间：/地点：/日期：）不参与合行 */
     private val LABEL_PREFIX = Regex("""^(时间|日期|地点|负责人|备注|事项|内容|任务)\s*[:：]""")
 
-    private val TIME_REGEX = Regex("""(\d{1,2})\s*:\s*(\d{2})""")
+    private val TIME_REGEX = Regex("""(\d{1,2})\s*[:：]\s*(\d{2})""")
     private val DATE_REGEX = Regex("""(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?""")
     private val PRIORITY_WORDS = Regex("""[【\[(（]\s*(高|中|低)\s*[】\])）]|(高|中|低)\s*优先(级)?""")
     private val REPEAT_WORDS = Regex("""(每天|每周|每月|不重复)""")
@@ -45,22 +56,39 @@ object LooseTextCleaner {
     /** 合行 + 去噪；返回值保留每段起始行号，便于报错定位。 */
     fun clean(lines: List<CleanLine>): List<CleanLine> {
         val result = mutableListOf<CleanLine>()
+        var seenTask = false
         lines.forEach { line ->
-            val text = sanitize(line.text)
+            val text = normalizeOcrTime(sanitize(line.text))
             if (text.isBlank()) return@forEach
             if (isPageMarker(text)) return@forEach
             if (text.none { it.isLetterOrDigit() }) return@forEach
             val stripped = stripBullet(text)
             if (stripped.isBlank()) return@forEach
+            // V2.3：过滤标题/表头/元信息行，以及列表开头的单字 OCR 碎片（如「主」）
+            if (isNoiseLine(stripped, atTop = !seenTask)) return@forEach
+            seenTask = true
 
+            // V2.3：带复选框/项目符号/序号的行是独立待办，不参与 OCR 合行
+            val bulleted = CHECKBOX_PREFIX.containsMatchIn(text) || BULLET_PREFIX.containsMatchIn(text)
             val last = result.lastOrNull()
-            if (last != null && canMerge(last.text, stripped)) {
+            if (!bulleted && last != null && canMerge(last.text, stripped)) {
                 result[result.lastIndex] = last.copy(text = join(last.text, stripped))
             } else {
                 result += CleanLine(line.lineNumber, stripped)
             }
         }
         return result
+    }
+
+    private fun normalizeOcrTime(text: String): String = OCR_TIME_COMMA.replaceFirst(text, "$1:$2")
+
+    private fun isNoiseLine(text: String, atTop: Boolean): Boolean {
+        val t = text.trim()
+        if (t in HEADER_ONLY) return true
+        if (HEADER_TITLE.containsMatchIn(t)) return true
+        if (META_WORDS.count { t.contains(it) } >= 2) return true
+        if (atTop && t.length <= 1 && t.none { it.isDigit() }) return true
+        return false
     }
 
     /** 从整行里剥掉日期/时间/优先级/重复关键词，只留可读任务名。 */
@@ -87,8 +115,11 @@ object LooseTextCleaner {
         return t.trim()
     }
 
-    private fun stripBullet(text: String): String =
-        EDGE_SYMBOL.replace(BULLET_PREFIX.replaceFirst(text, "").trim(), "").trim()
+    private fun stripBullet(text: String): String {
+        var t = CHECKBOX_PREFIX.replaceFirst(text, "")
+        t = BULLET_PREFIX.replaceFirst(t, "")
+        return EDGE_SYMBOL.replace(t.trim(), "").trim()
+    }
 
     private fun canMerge(previous: String, next: String): Boolean {
         if (previous.length < MIN_MERGE_LENGTH) return false

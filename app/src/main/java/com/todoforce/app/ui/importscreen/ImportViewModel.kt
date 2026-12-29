@@ -69,6 +69,9 @@ data class ImportUiState(
     val ocrImages: List<Uri> = emptyList(),
     /** N1：外部 AI 结构化中（可选能力）。 */
     val aiLoading: Boolean = false,
+    /** V2.3：AI 整理结果提示 / 自动整理状态。 */
+    val aiNotice: String? = null,
+    val aiEnhanced: Boolean = false,
 ) {
     val selectedCount: Int get() = rows.count { it.selected && it.valid }
     val invalidCount: Int get() = rows.count { !it.valid }
@@ -89,7 +92,12 @@ class ImportViewModel(
 
     fun updateText(text: String) {
         _state.value = _state.value.copy(
-            rawText = text, fileName = null, committedCount = null, fileError = null,
+            rawText = text,
+            fileName = null,
+            committedCount = null,
+            fileError = null,
+            aiNotice = null,
+            aiEnhanced = false,
         )
         reparse()
     }
@@ -101,6 +109,8 @@ class ImportViewModel(
             committedCount = null,
             fileError = null,
             ocrImages = emptyList(),
+            aiNotice = null,
+            aiEnhanced = false,
         )
         reparse()
     }
@@ -126,6 +136,8 @@ class ImportViewModel(
                         fileName = name,
                         rawText = verdict.text,
                         ocrImages = emptyList(),
+                        aiNotice = null,
+                        aiEnhanced = false,
                     )
                     reparse()
                 }
@@ -191,26 +203,45 @@ class ImportViewModel(
                 looseMode = true,
                 fileError = null,
                 ocrImages = uris,
+                aiNotice = null,
+                aiEnhanced = false,
             )
             reparse()
+            // V2.3：已配置外部 AI 时，OCR 后自动整理一次（本地 OCR 对表格/标题断句弱）
+            val enhancer = ai
+            if (enhancer != null && enhancer.isConfigured()) {
+                runAiEnhance(enhancer, joined, auto = true)
+            }
         }
     }
 
     /**
-     * N1 可选：把当前文本交给外部 AI 整理成六列规范格式后再解析。
+     * N1/V2.3：把当前文本交给外部 AI 整理成六列规范格式后再解析。
      * 未配置接口时给出提示，本地流程不受影响。
      */
     fun enhanceWithAi() {
         val enhancer = ai ?: return
         val raw = _state.value.rawText
         if (raw.isBlank() || _state.value.aiLoading) return
-        _state.value = _state.value.copy(aiLoading = true, fileError = null)
+        runAiEnhance(enhancer, raw, auto = false)
+    }
+
+    private fun runAiEnhance(enhancer: OcrAiEnhancer, raw: String, auto: Boolean) {
+        _state.value = _state.value.copy(
+            aiLoading = true,
+            aiNotice = if (auto) "本地识别完成，正在用外部 AI 自动整理…" else null,
+            fileError = null,
+        )
         viewModelScope.launch {
             val result = enhancer.enhance(raw)
             if (result == null) {
                 _state.value = _state.value.copy(
                     aiLoading = false,
-                    fileError = "外部 AI 未配置或调用失败，可继续使用本地识别结果",
+                    aiNotice = if (auto) {
+                        "外部 AI 整理失败，已保留本地识别结果，可手动编辑或重试"
+                    } else {
+                        "外部 AI 调用失败，已保留当前内容"
+                    },
                 )
                 return@launch
             }
@@ -218,8 +249,10 @@ class ImportViewModel(
                 aiLoading = false,
                 rawText = result.text,
                 looseMode = false,
-                fileName = "AI 结构化结果",
+                fileName = if (auto) "AI 整理结果" else "AI 结构化结果",
                 fileError = null,
+                aiEnhanced = true,
+                aiNotice = if (auto) "✓ 已自动用外部 AI 整理（可再次点按钮重试）" else "✓ 已用外部 AI 整理",
             )
             reparse()
         }

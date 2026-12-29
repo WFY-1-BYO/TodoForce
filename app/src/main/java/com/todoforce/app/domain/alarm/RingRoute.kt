@@ -26,6 +26,22 @@ object RingRoute {
     fun hasHeadphones(outputDeviceTypes: Collection<Int>): Boolean =
         outputDeviceTypes.any { it in HEADPHONE_TYPES }
 
+    /**
+     * V2.3：找到当前生效的耳机输出设备。
+     * 部分机型（如 vivo 开启「双路音频」或蓝牙+外放同时输出）即使切到 USAGE_MEDIA，
+     * 仍会同时从外放出声；用 MediaPlayer.setPreferredDevice 显式锁定耳机单路输出。
+     */
+    fun headphoneDevice(audioManager: AudioManager): AudioDeviceInfo? =
+        runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type in HEADPHONE_TYPES && it.isSink }
+        }.getOrNull()
+
+    fun headphonesConnected(audioManager: AudioManager): Boolean =
+        runCatching {
+            hasHeadphones(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+        }.getOrDefault(false)
+
     fun usage(headphones: Boolean): Int =
         if (headphones) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM
 

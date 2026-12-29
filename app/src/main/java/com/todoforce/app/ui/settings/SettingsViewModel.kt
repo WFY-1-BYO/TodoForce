@@ -46,6 +46,9 @@ data class SettingsUiState(
     /** V2.2：热点一键同步状态。 */
     val syncing: Boolean = false,
     val syncMessage: String? = null,
+    /** V2.3：MCP 接入向导的连接测试状态。 */
+    val mcpTesting: Boolean = false,
+    val mcpTestResult: String? = null,
 )
 
 /** 设置/可靠性页（T7/T8）：逐项权限状态 + vivo 保活引导 + 5分钟测试提醒。 */
@@ -168,12 +171,15 @@ class SettingsViewModel(
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    /** V2.2：一键查找同热点/同 Wi-Fi 的另一端，合并两端待办。 */
-    fun syncNow() {
+    /** V2.2/V2.3：一键查找同热点/同 Wi-Fi 的另一端，合并两端待办；可手动指定对端 IP。 */
+    fun syncNow(manualHost: String? = null) {
         if (_state.value.syncing) return
-        _state.value = _state.value.copy(syncing = true, syncMessage = "正在查找另一端设备…")
+        _state.value = _state.value.copy(
+            syncing = true,
+            syncMessage = if (manualHost.isNullOrBlank()) "正在查找另一端设备…" else "正在连接 $manualHost…",
+        )
         viewModelScope.launch {
-            val result = com.todoforce.app.net.PeerSync.sync(context)
+            val result = com.todoforce.app.net.PeerSync.sync(context, manualHost = manualHost)
             result.onSuccess { out ->
                 val extra = if (out.added == 0 && out.updated == 0) "两端数据已一致" else "新增 ${out.added} 项，更新 ${out.updated} 项"
                 _state.value = _state.value.copy(
@@ -186,6 +192,47 @@ class SettingsViewModel(
                     syncMessage = error.message ?: "同步失败，请重试",
                 )
             }
+        }
+    }
+
+    /** V2.3：测试本机 MCP 端点是否可用（MCP 接入向导最后一步）。 */
+    fun testMcpConnection() {
+        if (_state.value.mcpTesting) return
+        _state.value = _state.value.copy(mcpTesting = true, mcpTestResult = "正在测试本机 MCP 端点…")
+        viewModelScope.launch {
+            val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val conn = (java.net.URL("http://127.0.0.1:${com.todoforce.app.net.ShareService.PORT}/mcp")
+                        .openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 3000
+                        readTimeout = 5000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    try {
+                        val body = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"TodoForce","version":"2.3"}}}"""
+                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                        val code = conn.responseCode
+                        val text = conn.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        if (code != 200) error("HTTP $code")
+                        val json = org.json.JSONObject(text)
+                        if (json.has("error")) {
+                            error(json.optJSONObject("error")?.optString("message") ?: "MCP 返回错误")
+                        }
+                        val info = json.optJSONObject("result")?.optJSONObject("serverInfo")
+                        val name = info?.optString("name")?.ifBlank { "TodoForce" } ?: "TodoForce"
+                        val version = info?.optString("version").orEmpty()
+                        "✓ 连接成功：$name $version 可用（工具 list_todos / create_todo）"
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+            _state.value = _state.value.copy(
+                mcpTesting = false,
+                mcpTestResult = outcome.getOrElse { "测试失败：${it.message ?: "无法连接本机 MCP 服务"}" },
+            )
         }
     }
 

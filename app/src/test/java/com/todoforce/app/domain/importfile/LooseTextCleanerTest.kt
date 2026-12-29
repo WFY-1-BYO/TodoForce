@@ -127,4 +127,44 @@ class LooseTextCleanerTest {
         val cleaned = clean("——— 会议纪要 ———")
         assertEquals(listOf("会议纪要"), cleaned)
     }
+
+    @Test
+    fun `V2_3 OCR 截图表头碎片与元信息被过滤`() {
+        val cleaned = clean(
+            "主",
+            "学生待清平",
+            "日期、周二姓名:李明学号:2023",
+            "10、40 高等数学课(教室 A203)",
+            "口 跑步3km",
+            "白 食堂午饭 +午休 20 分钟",
+        )
+        assertEquals(
+            listOf(
+                "10:40 高等数学课(教室 A203)",
+                "跑步3km",
+                "食堂午饭 +午休 20 分钟",
+            ),
+            cleaned,
+        )
+    }
+
+    @Test
+    fun `V2_3 OCR 截图清洗后解析出三条干净待办`() {
+        val raw = """
+            主
+            学生待清平
+            日期、周二姓名:李明学号:2023
+            10、40 高等数学课(教室 A203)
+            口 跑步3km
+            白 食堂午饭 +午休 20 分钟
+        """.trimIndent()
+
+        val result = TodoImportParser.parse(raw, looseMode = true)
+
+        assertEquals(3, result.items.size)
+        assertEquals("高等数学课(教室 A203)", result.items[0].title)
+        assertEquals("10:40", result.items[0].time)
+        assertEquals("跑步3km", result.items[1].title)
+        assertEquals("食堂午饭 +午休 20 分钟", result.items[2].title)
+    }
 }

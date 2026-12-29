@@ -72,7 +72,8 @@ fun NewTodoDialog(
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
-    var category by remember { mutableStateOf(initial?.category ?: TodoCategory.REMINDER) }
+    // V2.3：提醒 / 日程 / 课程合并为「待办」；倒数日 / 生日 / 纪念日保留
+    var category by remember { mutableStateOf(normalizeCategory(initial?.category ?: TodoCategory.REMINDER)) }
     var date by remember {
         mutableStateOf(if (initial != null) initial.date else LocalDate.now().toString())
     }
@@ -116,9 +117,7 @@ fun NewTodoDialog(
     }
 
     val categories = listOf(
-        TodoCategory.REMINDER to "提醒",
-        TodoCategory.SCHEDULE to "日程",
-        TodoCategory.COURSE to "课程",
+        TodoCategory.REMINDER to "待办",
         TodoCategory.COUNTDOWN to "倒数日",
         TodoCategory.BIRTHDAY to "生日",
         TodoCategory.ANNIVERSARY to "纪念日",
@@ -651,6 +650,12 @@ private fun ChipRow(content: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
+}
+
+/** V2.3：历史数据里的「日程 / 课程」编辑时统一归到「待办」。 */
+private fun normalizeCategory(category: TodoCategory): TodoCategory = when (category) {
+    TodoCategory.SCHEDULE, TodoCategory.COURSE -> TodoCategory.REMINDER
+    else -> category
 }
 
 @Composable

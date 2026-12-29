@@ -165,6 +165,8 @@ class ReminderService : Service() {
             try {
                 player = MediaPlayer().apply {
                     setAudioAttributes(RingRoute.attributes(headphones))
+                    // V2.3：戴耳机时强制只从耳机输出，避免耳机+手机外放同时响
+                    if (headphones) RingRoute.headphoneDevice(audioManager)?.let { setPreferredDevice(it) }
                     setDataSource(custom.absolutePath)
                     isLooping = true
                     prepare()
@@ -183,6 +185,8 @@ class ReminderService : Service() {
                 if (uri != null) {
                     player = MediaPlayer().apply {
                         setAudioAttributes(RingRoute.attributes(headphones))
+                        // V2.3：戴耳机时强制只从耳机输出，避免耳机+手机外放同时响
+                        if (headphones) RingRoute.headphoneDevice(audioManager)?.let { setPreferredDevice(it) }
                         setDataSource(this@ReminderService, uri)
                         isLooping = true
                         prepare()

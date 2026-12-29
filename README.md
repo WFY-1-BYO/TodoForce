@@ -4,7 +4,7 @@
 
 - minSdk 29（Android 10，覆盖 vivo S7）· targetSdk 34 · 包名 `com.todoforce.app`
 - 适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏）/ vivo S7（强提醒端）
-- 版本：**v2.2**（versionName `2.2` / versionCode `5`）
+- 版本：**v2.3**（versionName `2.3` / versionCode `6`）
 
 ## 版本隔离
 
@@ -14,7 +14,21 @@
 | `release/v1.1` + tag `v1.1.0` | V1.1 真机反馈修复（F1–F14），冻结 |
 | `release/v1.2` + tag `v1.2.0` | V1.1 二次真机反馈修复（G1–G5），冻结 |
 | `release/v2.1` + tag `v2.1.0` | V2.1：V1 遗留修复（H1–H3）+ OCR / 互传 / MCP / 小组件 / 自然语言，冻结 |
-| `release/v2.2` + tag `v2.2.0` | V2.2：V2.1 真机反馈修复（J1–J8） |
+| `release/v2.2` + tag `v2.2.0` | V2.2：V2.1 真机反馈修复（J1–J8），冻结 |
+| `release/v2.3` + tag `v2.3.0` | V2.3：V2.2 真机反馈修复（K1–K8） |
+
+## V2.3 修复内容（来自 V2.2 真机测试反馈）
+
+- **K1 同一 Wi-Fi 互传**：发现改为「UDP 多播 224.0.0.167 + 广播 + 同网段 HTTP 扫描」三路并行，适配校园 Wi-Fi 跨网段；仍被 AP 隔离时可点「手动输入 IP」或开热点。
+- **K2 MCP 接入向导**：设置页新增 4 步大按钮向导（确认服务/后台常驻 → 复制端点 → 选客户端并复制配置 JSON → 测试连接），不再只给一段文字说明。
+- **K3 外部 AI 服务商**：明确按「模型服务商」选择 DeepSeek / GPT / Claude / 通义千问 / 硅基流动 / Kimi / 智谱 / 自定义；新增 Claude（Anthropic Messages API）支持。
+- **K4 AI 整理入口**：导入页改为全宽主按钮，配置状态直接显示；配置外部 AI 后，图片 OCR 完成会自动整理一次，失败保留本地结果并可重试。
+- **K5 OCR 清洗**：过滤「学生待办清单」「日期/姓名/学号」等表头与单字碎片，剥离复选框符号，把「10、40」规范成 `10:40`；外部 AI prompt 同步强化，并保留原图对照与手工修正。
+- **K6 事件类型精简**：新建/编辑只保留 待办 / 倒数日 / 生日 / 纪念日；旧日程/课程数据打开时自动归并为「待办」。
+- **K7 沉浸省电**：全黑沉浸倒计时窗口亮度压到最低（0.01），退出恢复系统自动亮度；仍保持屏幕点亮以显示倒计时。
+- **K8 耳机单路响铃**：检测到耳机时用 `MediaPlayer.setPreferredDevice` 锁定耳机输出，不再耳机 + 手机外放同时响；自定义铃声、默认铃声与试听一致。
+- **K9 平板 UI**：留到 V2.4 改造（参考 Things 3 / Todoist / TickTick 的双栏/三栏自适应布局，导入按钮移到顶部或右下扩展 FAB）。
+- **K10 上市差距分析**：见 [DEV_PROGRESS.md](DEV_PROGRESS.md) 的「与上市级 App 差距分析」章节（账号云同步、合规、安全鉴权、监控与商业化等）。
 
 ## V2.2 修复内容（来自 V2.1 真机测试反馈）
 
@@ -79,12 +93,12 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 export ROBOLECTRIC_DEPS_DIR=/path/to/robolectric-deps   # 离线环境可省略
 
-./gradlew testDebugUnitTest      # 156 项单测 / Compose UI 测试
+./gradlew testDebugUnitTest      # 163 项单测 / Compose UI 测试
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # 未签名 release APK（用 apksigner 签）
 ```
 
-签名产物命名：`TodoForce-v2.2-release.apk`。
+签名产物命名：`TodoForce-v2.3-release.apk`。
 
 ## 目录速览
 

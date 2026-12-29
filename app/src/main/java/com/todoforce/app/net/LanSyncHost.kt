@@ -91,25 +91,36 @@ object LanSyncHost {
             .joinToString(" ")
             .ifBlank { "TodoForce 设备" }
 
+    data class LocalNetwork(val interfaceName: String, val ip: String, val prefixLength: Int)
+
     /**
-     * 本机局域网 IPv4（热点下手机通常是 192.168.x.1）。
+     * 本机局域网信息（热点下手机通常是 192.168.x.1）。
      * 优先 Wi-Fi / 热点网卡，避免双开移动数据时误取蜂窝内网 10.x 地址。
      */
-    fun localIpv4(): String? = runCatching {
+    fun localNetwork(): LocalNetwork? = runCatching {
         val candidates = NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
             .flatMap { iface ->
-                iface.inetAddresses.toList()
-                    .filterIsInstance<Inet4Address>()
-                    .filter { it.isSiteLocalAddress }
-                    .map { iface.name.lowercase() to it }
+                iface.interfaceAddresses.mapNotNull { addr ->
+                    val inet = addr.address as? Inet4Address ?: return@mapNotNull null
+                    if (!inet.isSiteLocalAddress) return@mapNotNull null
+                    Triple(iface.name.lowercase(), iface.name, inet.hostAddress ?: return@mapNotNull null) to addr
+                }
             }
         val preferredNames = listOf("wlan", "ap", "softap", "swlan", "wifi", "eth")
-        val preferred = candidates.firstOrNull { (name, _) ->
-            preferredNames.any { name.startsWith(it) }
+        val chosen = candidates.firstOrNull { (info, _) ->
+            preferredNames.any { info.first.startsWith(it) }
+        } ?: candidates.firstOrNull()
+        chosen?.let { (info, addr) ->
+            LocalNetwork(
+                interfaceName = info.second,
+                ip = info.third,
+                prefixLength = addr.networkPrefixLength.toInt().takeIf { it in 0..32 } ?: 24,
+            )
         }
-        (preferred ?: candidates.firstOrNull())?.second?.hostAddress
     }.getOrNull()
+
+    fun localIpv4(): String? = localNetwork()?.ip
 
     private const val PREFS = "todoforce_device"
     private const val KEY_DEVICE_ID = "device_id"

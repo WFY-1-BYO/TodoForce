@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -96,6 +97,9 @@ fun ImportScreen(
     onCommit: () -> Unit,
     onOcrImages: (List<Uri>) -> Unit = {},
     onAiEnhance: () -> Unit = {},
+    aiConfigured: Boolean = false,
+    aiSummary: String = "",
+    onOpenAiSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -172,6 +176,9 @@ fun ImportScreen(
                         onTakePhoto = takePhoto,
                         onPickPhoto = pickPhoto,
                         onAiEnhance = onAiEnhance,
+                        aiConfigured = aiConfigured,
+                        aiSummary = aiSummary,
+                        onOpenAiSettings = onOpenAiSettings,
                         onPreviewImage = { previewImage = it },
                     )
                 }
@@ -203,6 +210,9 @@ fun ImportScreen(
                     onTakePhoto = takePhoto,
                     onPickPhoto = pickPhoto,
                     onAiEnhance = onAiEnhance,
+                    aiConfigured = aiConfigured,
+                    aiSummary = aiSummary,
+                    onOpenAiSettings = onOpenAiSettings,
                     onPreviewImage = { previewImage = it },
                 )
                 Spacer(Modifier.height(16.dp))
@@ -289,6 +299,9 @@ private fun EntryPane(
     onTakePhoto: () -> Unit = {},
     onPickPhoto: () -> Unit = {},
     onAiEnhance: () -> Unit = {},
+    aiConfigured: Boolean = false,
+    aiSummary: String = "",
+    onOpenAiSettings: () -> Unit = {},
     onPreviewImage: (Uri) -> Unit = {},
 ) {
     var showRaw by remember { mutableStateOf(false) }
@@ -356,18 +369,53 @@ private fun EntryPane(
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (state.rawText.isNotBlank() || state.aiLoading) {
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        onClick = onAiEnhance,
-                        enabled = !state.aiLoading,
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("ai_enhance"),
-                    ) {
+                if (state.rawText.isNotBlank() || state.aiLoading || state.aiEnhanced) {
+                    Spacer(Modifier.height(10.dp))
+                    if (aiConfigured) {
+                        Button(
+                            onClick = onAiEnhance,
+                            enabled = !state.aiLoading,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.fillMaxWidth().testTag("ai_enhance"),
+                        ) {
+                            Text(
+                                when {
+                                    state.aiLoading -> "外部 AI 整理中…"
+                                    state.aiEnhanced -> "✓ 已用 AI 整理 · 点此重新整理"
+                                    else -> "用外部 AI 整理成规范 6 列"
+                                },
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            if (state.aiLoading) "AI 结构化中…" else "用外部 AI 整理成规范 6 列（可选）",
-                            fontSize = 11.sp,
+                            "已配置：$aiSummary · 表格/标题/断句乱时优先用 AI，效果更准",
+                            fontSize = 10.sp,
                             color = Teal,
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = onOpenAiSettings,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("ai_enhance"),
+                        ) {
+                            Text("配置外部 AI（让整理更准）", fontSize = 12.sp, color = Teal)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "未配置外部 AI：本地 OCR 适合简单清单，表格/标题较多时建议配置",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!state.aiNotice.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            state.aiNotice,
+                            fontSize = 10.sp,
+                            color = if (state.aiEnhanced) Teal else Coral,
+                            modifier = Modifier.testTag("ai_notice"),
                         )
                     }
                 }

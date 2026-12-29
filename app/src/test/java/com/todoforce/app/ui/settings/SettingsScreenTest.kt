@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.todoforce.app.net.ShareState
 import com.todoforce.app.ui.theme.TodoForceTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -57,5 +59,27 @@ class SettingsScreenTest {
 
         rule.onNodeWithTag("guide_confirm").performClick()
         assertEquals(listOf("battery"), opened)
+    }
+
+    @Test
+    fun mcpWizardGuidesStepByStep() {
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = state,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                    share = ShareState(running = true, ip = "192.168.1.10"),
+                )
+            }
+        }
+        rule.onNodeWithTag("mcp_wizard_open").performScrollTo().performClick()
+        rule.onNodeWithText("步骤 1/4").assertIsDisplayed()
+        rule.onNodeWithTag("mcp_wizard_next").performClick()
+        rule.onNodeWithText("步骤 2/4").assertIsDisplayed()
+        rule.onNodeWithTag("mcp_wizard_endpoint").assertIsDisplayed()
     }
 }

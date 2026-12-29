@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.todoforce.app.ui.components.SoftCard
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
@@ -125,6 +128,8 @@ fun SettingsScreen(
     share: com.todoforce.app.net.ShareState = com.todoforce.app.net.ShareState(),
     onToggleShare: () -> Unit = {},
     onSyncNow: () -> Unit = {},
+    onSyncManual: (String) -> Unit = {},
+    onTestMcp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -273,10 +278,17 @@ fun SettingsScreen(
             syncing = state.syncing,
             syncMessage = state.syncMessage,
             onSyncNow = onSyncNow,
+            onSyncManual = onSyncManual,
             onToggleShare = onToggleShare,
         )
         Spacer(Modifier.height(16.dp))
-        McpCard(share = share)
+        McpCard(
+            share = share,
+            onToggleShare = onToggleShare,
+            onTestMcp = onTestMcp,
+            mcpTesting = state.mcpTesting,
+            mcpTestResult = state.mcpTestResult,
+        )
         Spacer(Modifier.height(16.dp))
 
         // N1/V2.2：可选的外部 AI（下拉选择服务商/模型，配置好后可折叠）
@@ -356,12 +368,17 @@ private val AI_PROVIDERS = listOf(
         listOf("deepseek-chat", "deepseek-reasoner"),
     ),
     AiProviderOption(
-        "OpenAI",
+        "OpenAI（GPT）",
         "https://api.openai.com/v1",
-        listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
+        listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"),
     ),
     AiProviderOption(
-        "通义千问",
+        "Claude（Anthropic）",
+        "https://api.anthropic.com/v1",
+        listOf("claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"),
+    ),
+    AiProviderOption(
+        "通义千问（Qwen）",
         "https://dashscope.aliyuncs.com/compatible-mode/v1",
         listOf("qwen-plus", "qwen-turbo", "qwen-max"),
     ),
@@ -432,7 +449,7 @@ private fun AiConfigCard(
             if (expanded) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "本地中文 OCR 已可离线识别；若需要更强的整理能力，可选一个 OpenAI 兼容接口。密钥只保存在本机。",
+                    "常用模型：DeepSeek / GPT / Claude，也支持通义千问、Kimi、智谱等。密钥只保存在本机。",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -446,7 +463,7 @@ private fun AiConfigCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("接口地址（服务商）", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("模型服务商", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 if (isCustomProvider) "自定义地址" else "${provider.name} · ${provider.baseUrl}",
                                 fontSize = 11.sp,
@@ -489,7 +506,7 @@ private fun AiConfigCard(
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
-                        label = { Text("自定义接口地址") },
+                        label = { Text("自定义接口地址（OpenAI 兼容）") },
                         placeholder = { Text("https://api.example.com/v1") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("ai_base_url_custom"),
@@ -632,10 +649,13 @@ private fun ShareCard(
     syncing: Boolean,
     syncMessage: String?,
     onSyncNow: () -> Unit,
+    onSyncManual: (String) -> Unit,
     onToggleShare: () -> Unit,
 ) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showManualIp by remember { mutableStateOf(false) }
+    var manualIp by remember { mutableStateOf("") }
     SoftCard(Modifier.fillMaxWidth()) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -649,7 +669,7 @@ private fun ShareCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "手机开热点，平板连接热点（或两台设备连同一 Wi-Fi），两端都打开 TodoForce，任一端点「一键同步」就会自动找到对方并合并两端的待办。",
+                "手机开热点，平板连热点；或两台设备连同一个 Wi-Fi（支持多播/同网段）。两端都打开 TodoForce，任一端点「一键同步」自动找到对方并合并待办。",
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -674,7 +694,7 @@ private fun ShareCard(
                 }
                 val baseUrl = share.baseUrl
                 if (baseUrl != null) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     TextButton(
                         onClick = {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(baseUrl))
@@ -682,6 +702,10 @@ private fun ShareCard(
                         },
                     ) { Text("复制地址", fontSize = 12.sp, color = Teal) }
                 }
+                TextButton(
+                    onClick = { showManualIp = true },
+                    modifier = Modifier.testTag("sync_manual_open"),
+                ) { Text("手动输入 IP", fontSize = 12.sp, color = Teal) }
             }
             if (!syncMessage.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -710,14 +734,57 @@ private fun ShareCard(
             }
         }
     }
+    if (showManualIp) {
+        AlertDialog(
+            onDismissRequest = { showManualIp = false },
+            title = { Text("手动输入对端 IP", fontSize = 15.sp) },
+            text = {
+                Column {
+                    Text(
+                        "在另一端设置页的「本机地址」可以看到 IP，例如 192.168.43.2；适用于禁止广播/多播的校园 Wi-Fi。",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = manualIp,
+                        onValueChange = { manualIp = it },
+                        singleLine = true,
+                        label = { Text("对端 IP（可带端口）") },
+                        placeholder = { Text("192.168.43.2") },
+                        modifier = Modifier.fillMaxWidth().testTag("sync_manual_ip"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val host = manualIp.trim()
+                        if (host.isNotBlank()) {
+                            showManualIp = false
+                            onSyncManual(host)
+                        }
+                    },
+                    modifier = Modifier.testTag("sync_manual_confirm"),
+                ) { Text("开始同步", color = Teal) }
+            },
+            dismissButton = { TextButton(onClick = { showManualIp = false }) { Text("取消") } },
+        )
+    }
 }
 
-/** V2.2：独立 MCP 卡片，明确展示端点与接入方式。 */
+/** V2.2/V2.3：独立 MCP 卡片 + 分步接入向导。 */
 @Composable
-private fun McpCard(share: com.todoforce.app.net.ShareState) {
+private fun McpCard(
+    share: com.todoforce.app.net.ShareState,
+    onToggleShare: () -> Unit,
+    onTestMcp: () -> Unit,
+    mcpTesting: Boolean,
+    mcpTestResult: String?,
+) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    var guideExpanded by remember { mutableStateOf(false) }
+    var showWizard by remember { mutableStateOf(false) }
     SoftCard(Modifier.fillMaxWidth()) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -731,7 +798,7 @@ private fun McpCard(share: com.todoforce.app.net.ShareState) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "给 DeepSeek / Harness / WorkBuddy 等支持 MCP 的外部 AI 读取和新建待办。",
+                "给 DeepSeek / Harness / WorkBuddy 等支持 MCP 的外部 AI 读取和新建待办。不知道从哪开始？点向导一步步来。",
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -739,41 +806,269 @@ private fun McpCard(share: com.todoforce.app.net.ShareState) {
             if (endpoint != null) {
                 Spacer(Modifier.height(6.dp))
                 Text("MCP 端点：$endpoint", fontSize = 12.sp, color = Teal, modifier = Modifier.testTag("mcp_endpoint"))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { showWizard = true },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                        modifier = Modifier.testTag("mcp_wizard_open"),
+                    ) { Text("开始接入向导", fontSize = 12.sp) }
+                    Spacer(Modifier.width(6.dp))
                     TextButton(
                         onClick = {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
                             android.widget.Toast.makeText(context, "MCP 端点已复制", android.widget.Toast.LENGTH_SHORT).show()
                         },
                     ) { Text("复制端点", fontSize = 12.sp, color = Teal) }
-                    TextButton(
-                        onClick = { guideExpanded = !guideExpanded },
-                        modifier = Modifier.testTag("mcp_guide_toggle"),
-                    ) { Text(if (guideExpanded) "收起接入说明" else "查看接入说明", fontSize = 12.sp, color = Teal) }
                 }
             } else {
                 Spacer(Modifier.height(4.dp))
                 Text("等待网络地址：请先连接 Wi-Fi 或打开热点", fontSize = 11.sp, color = Coral)
             }
-            if (guideExpanded) {
-                Spacer(Modifier.height(4.dp))
-                val steps = listOf(
-                    "POST $endpoint （JSON-RPC 2.0，无需登录）",
-                    "支持 initialize / tools/list / tools/call / ping",
-                    "工具：list_todos（读取待办）、create_todo（新建待办）",
-                    "客户端配置：类型选 Streamable HTTP / HTTP，地址填上面的端点",
-                    "需要锁屏后也能访问时，打开上方「后台常驻互传」开关",
-                )
-                steps.forEachIndexed { index, step ->
-                    Text(
-                        "${index + 1}. $step",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
+        }
+    }
+    if (showWizard) {
+        McpWizardDialog(
+            share = share,
+            onDismiss = { showWizard = false },
+            onToggleShare = onToggleShare,
+            onTestMcp = onTestMcp,
+            mcpTesting = mcpTesting,
+            mcpTestResult = mcpTestResult,
+        )
+    }
+}
+
+/** V2.3：MCP 接入向导——4 步大按钮引导，不再堆一段技术说明。 */
+@Composable
+private fun McpWizardDialog(
+    share: com.todoforce.app.net.ShareState,
+    onDismiss: () -> Unit,
+    onToggleShare: () -> Unit,
+    onTestMcp: () -> Unit,
+    mcpTesting: Boolean,
+    mcpTestResult: String?,
+) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var step by remember { mutableStateOf(0) }
+    var copiedEndpoint by remember { mutableStateOf(false) }
+    var copiedConfig by remember { mutableStateOf(false) }
+    var client by remember { mutableStateOf("通用 MCP 客户端") }
+    val endpoint = share.mcpUrl
+    val configJson = """{
+  "mcpServers": {
+    "todoforce": {
+      "type": "http",
+      "url": "${endpoint ?: "http://本机IP:${com.todoforce.app.net.ShareService.PORT}/mcp"}"
+    }
+  }
+}"""
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("MCP 接入向导", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text("步骤 ${step + 1}/4", fontSize = 11.sp, color = Teal, modifier = Modifier.testTag("mcp_wizard_step"))
+                }
+                Spacer(Modifier.height(10.dp))
+
+                when (step) {
+                    0 -> {
+                        Text("① 确认 MCP 服务已开启", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (share.running) {
+                                "✓ 本机服务已就绪，端点：${endpoint ?: "等待网络地址"}"
+                            } else {
+                                "服务尚未就绪：请确认已连接 Wi-Fi / 热点，并保持 App 在前台"
+                            },
+                            fontSize = 11.sp,
+                            color = if (share.running) Teal else Coral,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "App 在前台时自动可用；如果希望锁屏/切后台后外部 AI 也能访问，请开启后台常驻。",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onToggleShare,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (share.background) Coral else Teal,
+                            ),
+                            modifier = Modifier.testTag("mcp_wizard_background"),
+                        ) {
+                            Text(if (share.background) "✓ 已开启后台常驻（点此关闭）" else "开启后台常驻互传（推荐）", fontSize = 12.sp)
+                        }
+                    }
+                    1 -> {
+                        Text("② 复制 MCP 端点", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            endpoint ?: "等待网络地址：请先连接 Wi-Fi 或热点",
+                            fontSize = 12.sp,
+                            color = Teal,
+                            modifier = Modifier.testTag("mcp_wizard_endpoint"),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "这个地址只在同一局域网内有效，不要发给外网设备。下一步会把它填到外部 AI 客户端里。",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                if (endpoint != null) {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
+                                    copiedEndpoint = true
+                                    android.widget.Toast.makeText(context, "MCP 端点已复制", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = endpoint != null,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.testTag("mcp_wizard_copy"),
+                        ) { Text(if (copiedEndpoint) "已复制 ✓" else "复制端点", fontSize = 12.sp) }
+                    }
+                    2 -> {
+                        Text("③ 在外部 AI 客户端中添加", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("通用 MCP 客户端", "DeepSeek", "WorkBuddy", "Harness").forEach { name ->
+                                val selected = client == name
+                                Button(
+                                    onClick = { client = name },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                ) { Text(name, fontSize = 11.sp) }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val steps = listOf(
+                            "打开 $client（需支持 MCP 的版本）",
+                            "进入 设置 / 工具 / MCP 服务器",
+                            "选择「添加 HTTP / Streamable HTTP 服务」",
+                            "名称填 TodoForce，URL 粘贴第②步的端点",
+                            "保存后回到本向导，点下一步测试连接",
+                        )
+                        steps.forEachIndexed { index, line ->
+                            Text(
+                                "${index + 1}. $line",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(configJson))
+                                    copiedConfig = true
+                                    android.widget.Toast.makeText(context, "配置 JSON 已复制", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                                modifier = Modifier.testTag("mcp_wizard_copy_config"),
+                            ) { Text(if (copiedConfig) "配置已复制 ✓" else "复制配置 JSON", fontSize = 12.sp) }
+                            Spacer(Modifier.width(6.dp))
+                            OutlinedButton(
+                                onClick = { openMcpClient(context) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("mcp_wizard_open_client"),
+                            ) { Text("打开客户端", fontSize = 12.sp, color = Teal) }
+                        }
+                    }
+                    else -> {
+                        Text("④ 测试连接", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "点下面按钮会在本机调用一次 MCP initialize，确认服务正常；外部 AI 客户端是否连通还取决于第③步是否保存成功。",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = onTestMcp,
+                            enabled = !mcpTesting,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.testTag("mcp_wizard_test"),
+                        ) { Text(if (mcpTesting) "测试中…" else "测试 MCP 连接", fontSize = 12.sp) }
+                        if (!mcpTestResult.isNullOrBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                mcpTestResult,
+                                fontSize = 11.sp,
+                                color = if (mcpTestResult.startsWith("✓")) Teal else Coral,
+                                modifier = Modifier.testTag("mcp_test_result"),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (step > 0) {
+                        OutlinedButton(
+                            onClick = { step-- },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("mcp_wizard_prev"),
+                        ) { Text("上一步", fontSize = 12.sp, color = Teal) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (step < 3) {
+                        Button(
+                            onClick = { step++ },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.testTag("mcp_wizard_next"),
+                        ) { Text("下一步", fontSize = 12.sp) }
+                    } else {
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.testTag("mcp_wizard_done"),
+                        ) { Text("完成", fontSize = 12.sp) }
+                    }
                 }
             }
         }
+    }
+}
+
+private fun openMcpClient(context: android.content.Context) {
+    val packages = listOf(
+        "com.deepseek.chat",
+        "com.tencent.workbuddy",
+        "com.trae.app",
+        "com.anthropic.claude",
+    )
+    val intent = packages.asSequence()
+        .mapNotNull { pkg -> context.packageManager.getLaunchIntentForPackage(pkg) }
+        .firstOrNull()
+    if (intent != null) {
+        context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } else {
+        android.widget.Toast.makeText(context, "未找到已安装的 MCP 客户端，请手动打开", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

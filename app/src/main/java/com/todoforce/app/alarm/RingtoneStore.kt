@@ -78,7 +78,11 @@ object RingtoneStore {
         val custom = customFile(context)
         val player = MediaPlayer()
         try {
-            player.setAudioAttributes(RingRoute.attributes(headphones = false))
+            // V2.3：试听与正式响铃保持一致的耳机单路路由
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            val headphones = audioManager?.let { RingRoute.headphonesConnected(it) } ?: false
+            player.setAudioAttributes(RingRoute.attributes(headphones))
+            if (headphones) audioManager?.let { RingRoute.headphoneDevice(it)?.let { dev -> player.setPreferredDevice(dev) } }
             if (custom != null) {
                 player.setDataSource(custom.absolutePath)
             } else {

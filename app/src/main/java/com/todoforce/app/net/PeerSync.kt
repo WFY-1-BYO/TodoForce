@@ -5,10 +5,9 @@ import android.util.Log
 import com.todoforce.app.TodoForceApp
 import com.todoforce.app.widget.TodayWidgetProvider
 import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.MulticastSocket
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -29,7 +28,11 @@ object PeerSync {
 
     data class Outcome(val peerName: String, val added: Int, val updated: Int, val total: Int)
 
-    suspend fun sync(context: Context, timeoutMs: Long = 1500L): Result<Outcome> =
+    suspend fun sync(
+        context: Context,
+        timeoutMs: Long = 1500L,
+        manualHost: String? = null,
+    ): Result<Outcome> =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext as TodoForceApp
             val container = app.container
@@ -39,13 +42,19 @@ object PeerSync {
                 )
             }
             val selfId = LanSyncHost.deviceId(context)
-            val peers = discover(context, selfId, timeoutMs)
-            val peer = peers.firstOrNull()
-                ?: return@withContext Result.failure(
-                    IllegalStateException(
-                        "未发现另一端设备：请确认两台设备已连接同一热点/Wi-Fi，且另一端已打开 TodoForce 并停留在本页"
+            val peer = if (!manualHost.isNullOrBlank()) {
+                parseManualPeer(manualHost)
+                    ?: return@withContext Result.failure(IllegalStateException("对端地址格式不正确，请输入如 192.168.43.2"))
+            } else {
+                val peers = discover(context, selfId, timeoutMs)
+                peers.firstOrNull()
+                    ?: return@withContext Result.failure(
+                        IllegalStateException(
+                            "未发现另一端设备：请确认两端已连同一热点/Wi-Fi 且都打开了 TodoForce；" +
+                                "部分校园/公共 Wi-Fi 禁止设备互访，可改开手机热点，或点「手动输入 IP」"
+                        )
                     )
-                )
+            }
             try {
                 val local = container.todoRepository.exportAll()
                 val payload = SyncCodec.encodeSnapshot(selfId, LanSyncHost.deviceName(), local)
@@ -101,13 +110,14 @@ object PeerSync {
         }
 
     private fun discoverUdp(selfId: String, timeoutMs: Long, found: MutableMap<String, Peer>) {
-        val socket = DatagramSocket().apply {
+        val socket = MulticastSocket().apply {
             broadcast = true
+            timeToLive = 1
             soTimeout = 250
         }
         try {
             val payload = SyncDiscovery.DISCOVER_PREFIX.toByteArray(Charsets.UTF_8)
-            val targets = broadcastTargets()
+            val targets = broadcastTargets() + SyncDiscovery.MULTICAST_GROUP
             targets.forEach { host ->
                 runCatching {
                     socket.send(
@@ -141,7 +151,8 @@ object PeerSync {
     }
 
     private fun discoverHttpScan(selfId: String, found: MutableMap<String, Peer>) {
-        val localIp = LanSyncHost.localIpv4() ?: return
+        val network = LanSyncHost.localNetwork() ?: return
+        val localIp = network.ip
         val prefix = localIp.substringBeforeLast('.', missingDelimiterValue = "")
         if (prefix.isBlank()) return
         val pool = Executors.newFixedThreadPool(64)
@@ -200,6 +211,21 @@ object PeerSync {
             targets += "$it.255"
         }
         return targets.toList()
+    }
+
+    /** 手动输入：支持 192.168.1.5、192.168.1.5:8765、http://ip:port。 */
+    internal fun parseManualPeer(input: String): Peer? {
+        val cleaned = input.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .trimEnd('/')
+        if (cleaned.isBlank()) return null
+        val hostPort = cleaned.substringBefore('/')
+        val host = hostPort.substringBefore(':').trim()
+        if (host.isBlank()) return null
+        val port = hostPort.substringAfter(':', "").toIntOrNull()
+            ?.takeIf { it in 1..65535 } ?: ShareService.PORT
+        return Peer(ip = host, port = port, name = host, deviceId = "manual:$host:$port")
     }
 
     private const val TAG = "PeerSync"
