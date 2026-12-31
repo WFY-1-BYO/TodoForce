@@ -73,10 +73,10 @@ object ReminderPlanner {
         return if (offset > 0) exact.minusSeconds(offset * 60L) else null
     }
 
-    /** 是否已过期（有日期时间且早于 now）。 */
+    /** 是否已过期（有日期时间且严格早于 now；V2.5 F3：now == exact 不算过期）。 */
     fun isOverdue(item: TodoItem, now: Instant, zone: ZoneId = ZoneId.systemDefault()): Boolean {
         val exact = exactInstant(item, zone) ?: return false
-        return !exact.isAfter(now)
+        return exact.isBefore(now)
     }
 
     fun snoozeUntil(now: Instant, minutes: Int): Instant = now.plusSeconds(minutes * 60L)
