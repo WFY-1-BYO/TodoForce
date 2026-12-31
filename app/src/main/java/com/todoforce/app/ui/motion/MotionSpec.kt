@@ -68,6 +68,27 @@ data class MotionConfig(
     }
 }
 
+/** V2.5 B6：动效降级原因（枚举顺序即展示顺序）。 */
+enum class MotionReason(val label: String) {
+    APP_TOGGLE("应用内「减少动效」开关"),
+    POWER_SAVE("省电模式"),
+    LOW_RAM("低内存设备"),
+    ANIMATOR_SCALE_ZERO("系统动画缩放为 0"),
+}
+
+/** V2.5 B6：动效决策——是否降级 + 命中原因集合，可在设置页直接展示。 */
+data class MotionDecision(
+    val reduced: Boolean = false,
+    val reasons: Set<MotionReason> = emptySet(),
+) {
+    /** 设置页一行摘要："标准" 或 "降级（原因：省电模式）"。 */
+    fun summary(): String {
+        if (!reduced) return "标准"
+        val ordered = MotionReason.entries.filter { it in reasons }
+        return if (ordered.isEmpty()) "降级" else "降级（原因：${ordered.joinToString("、") { it.label }}）"
+    }
+}
+
 /** 降级判定：应用内开关 / 省电模式 / 低内存设备 / 系统动画缩放为 0，四者取或。 */
 object MotionPolicy {
     fun shouldReduce(
@@ -75,9 +96,26 @@ object MotionPolicy {
         powerSave: Boolean,
         lowRam: Boolean,
         animatorScale: Float,
-    ): Boolean = appReduced || powerSave || lowRam || animatorScale == 0f
+    ): Boolean = decide(appReduced, powerSave, lowRam, animatorScale).reduced
 
-    fun systemReduce(context: Context): Boolean {
+    /** V2.5 B6：返回降级决策与原因集合。 */
+    fun decide(
+        appReduced: Boolean,
+        powerSave: Boolean,
+        lowRam: Boolean,
+        animatorScale: Float,
+    ): MotionDecision {
+        val reasons = buildSet {
+            if (appReduced) add(MotionReason.APP_TOGGLE)
+            if (powerSave) add(MotionReason.POWER_SAVE)
+            if (lowRam) add(MotionReason.LOW_RAM)
+            if (animatorScale == 0f) add(MotionReason.ANIMATOR_SCALE_ZERO)
+        }
+        return MotionDecision(reduced = reasons.isNotEmpty(), reasons = reasons)
+    }
+
+    /** V2.5 B6：读取当前系统侧降级原因（不含应用内开关）。 */
+    fun systemDecision(context: Context): MotionDecision {
         val powerSave = runCatching {
             (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
         }.getOrDefault(false)
@@ -91,8 +129,10 @@ object MotionPolicy {
                 1f,
             )
         }.getOrDefault(1f)
-        return shouldReduce(false, powerSave, lowRam, scale)
+        return decide(false, powerSave, lowRam, scale)
     }
+
+    fun systemReduce(context: Context): Boolean = systemDecision(context).reduced
 }
 
 /**
@@ -121,18 +161,17 @@ object MotionThresholds {
 val LocalMotionSpec = staticCompositionLocalOf { MotionConfig() }
 
 /**
- * 监听省电模式与系统动画缩放变化，合并应用内「减少动效」开关。
- * 任意条件命中时，三段转场统一走降级规格。
+ * V2.5 B6：监听省电模式与系统动画缩放变化，合并应用内「减少动效」开关，返回完整决策（含原因）。
  */
 @Composable
-fun rememberMotionConfig(appReduced: Boolean): MotionConfig {
+fun rememberMotionDecision(appReduced: Boolean): MotionDecision {
     val context = LocalContext.current
-    var systemReduced by remember { mutableStateOf(MotionPolicy.systemReduce(context)) }
+    var systemDecision by remember { mutableStateOf(MotionPolicy.systemDecision(context)) }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                systemReduced = MotionPolicy.systemReduce(context)
+                systemDecision = MotionPolicy.systemDecision(context)
             }
         }
         val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
@@ -140,7 +179,7 @@ fun rememberMotionConfig(appReduced: Boolean): MotionConfig {
 
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                systemReduced = MotionPolicy.systemReduce(context)
+                systemDecision = MotionPolicy.systemDecision(context)
             }
         }
         runCatching {
@@ -157,7 +196,19 @@ fun rememberMotionConfig(appReduced: Boolean): MotionConfig {
         }
     }
 
-    return remember(appReduced, systemReduced) {
-        MotionConfig(reduced = appReduced || systemReduced)
+    return remember(appReduced, systemDecision) {
+        val reasons = systemDecision.reasons.toMutableSet()
+        if (appReduced) reasons += MotionReason.APP_TOGGLE
+        MotionDecision(reduced = reasons.isNotEmpty(), reasons = reasons)
     }
+}
+
+/**
+ * 监听省电模式与系统动画缩放变化，合并应用内「减少动效」开关。
+ * 任意条件命中时，三段转场统一走降级规格。
+ */
+@Composable
+fun rememberMotionConfig(appReduced: Boolean): MotionConfig {
+    val decision = rememberMotionDecision(appReduced)
+    return remember(decision) { MotionConfig(reduced = decision.reduced) }
 }

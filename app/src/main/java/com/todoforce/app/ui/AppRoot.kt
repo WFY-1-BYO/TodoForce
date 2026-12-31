@@ -99,6 +99,9 @@ import com.todoforce.app.ui.focus.FocusViewModel
 import com.todoforce.app.ui.importscreen.ImportScreen
 import com.todoforce.app.ui.importscreen.ImportViewModel
 import com.todoforce.app.ui.motion.LocalMotionSpec
+import com.todoforce.app.ui.motion.MotionConfig
+import com.todoforce.app.ui.motion.MotionDecision
+import com.todoforce.app.ui.motion.rememberMotionDecision
 import com.todoforce.app.ui.motion.MotionCircleNode
 import com.todoforce.app.ui.motion.MotionKind
 import com.todoforce.app.ui.motion.MotionThresholds
@@ -235,7 +238,8 @@ fun AppRoot() {
         }
     }
 
-    val motion = rememberMotionConfig(userSettings.reduceMotion)
+    val motionDecision: MotionDecision = rememberMotionDecision(userSettings.reduceMotion)
+    val motion = remember(motionDecision) { MotionConfig(reduced = motionDecision.reduced) }
 
     // V2.3 动效状态机与页面切换控制
     fun collapseSheetForOverlay() {
@@ -539,6 +543,7 @@ fun AppRoot() {
                             onSyncManual = { host -> settingsVm.syncNow(host) },
                             onTestMcp = settingsVm::testMcpConnection,
                             reduceMotion = userSettings.reduceMotion,
+                            motionDecision = motionDecision,
                             onToggleReduceMotion = { enabled ->
                                 scope.launch { container.settingsRepository.setReduceMotion(enabled) }
                             },

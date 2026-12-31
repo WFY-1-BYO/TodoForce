@@ -166,4 +166,42 @@ class SettingsScreenTest {
         rule.onNodeWithTag("alarm_diag_r1_hint").assertIsDisplayed()
         rule.onNodeWithTag("alarm_diag_registered").assertTextContains("0 条", substring = true)
     }
+
+    @Test
+    fun motionDecisionLineShowsReducedReason() {
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = state,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                    motionDecision = com.todoforce.app.ui.motion.MotionDecision(
+                        reduced = true,
+                        reasons = setOf(com.todoforce.app.ui.motion.MotionReason.ANIMATOR_SCALE_ZERO),
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("motion_decision_line").assertTextContains("降级（原因：系统动画缩放为 0）", substring = true)
+    }
+
+    @Test
+    fun motionDecisionLineShowsStandardWhenNotReduced() {
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = state,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("motion_decision_line").assertTextContains("当前：标准", substring = true)
+    }
 }

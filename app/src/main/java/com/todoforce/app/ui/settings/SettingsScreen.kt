@@ -151,6 +151,7 @@ fun SettingsScreen(
     onTestMcp: () -> Unit = {},
     reduceMotion: Boolean = false,
     onToggleReduceMotion: (Boolean) -> Unit = {},
+    motionDecision: com.todoforce.app.ui.motion.MotionDecision = com.todoforce.app.ui.motion.MotionDecision(),
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -328,6 +329,7 @@ fun SettingsScreen(
         MotionCard(
             reduceMotion = reduceMotion,
             onToggle = onToggleReduceMotion,
+            decision = motionDecision,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -688,6 +690,7 @@ private fun AlarmDiagnosticCard(state: SettingsUiState) {
 private fun MotionCard(
     reduceMotion: Boolean,
     onToggle: (Boolean) -> Unit,
+    decision: com.todoforce.app.ui.motion.MotionDecision = com.todoforce.app.ui.motion.MotionDecision(),
 ) {
     SoftCard(Modifier.fillMaxWidth()) {
         Column {
@@ -703,6 +706,14 @@ private fun MotionCard(
                         },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    // V2.5 B6：当前动效状态与降级原因，真机上一眼自查
+                    Text(
+                        "当前：${decision.summary()}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("motion_decision_line"),
                     )
                 }
                 Switch(
