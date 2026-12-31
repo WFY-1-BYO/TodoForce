@@ -63,6 +63,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- V2.5 F4b：15 分钟周期对账兜底（JobScheduler，进程被杀后仍可由系统拉起） -->
+        <service
+            android:name=".alarm.ReconcileJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- N2/N5：局域网 HTTP + MCP 服务 -->
         <service
             android:name=".net.ShareService"
