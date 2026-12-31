@@ -19,6 +19,10 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     override fun set(alarm: ReminderAlarm, title: String) {
+        set(alarm, title, AlarmTraceStore.SOURCE_SCHEDULE)
+    }
+
+    override fun set(alarm: ReminderAlarm, title: String, source: String) {
         val showIntent = PendingIntent.getActivity(
             context,
             showRequestCode(alarm),
@@ -30,24 +34,38 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
         )
         val clockInfo = AlarmManager.AlarmClockInfo(alarm.triggerAt, showIntent)
         val fireIntent = firePendingIntent(alarm, title)
-        try {
+        val api = try {
             if (canScheduleExact()) {
                 alarmManager.setAlarmClock(clockInfo, fireIntent)
+                AlarmTraceStore.API_ALARM_CLOCK
             } else {
                 // V2.3：精确闹钟权限被收回时，先用 setExactAndAllowWhileIdle 兜底，仍失败才退化
                 try {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                    AlarmTraceStore.API_EXACT_ALLOW_WHILE_IDLE
                 } catch (e: SecurityException) {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                    AlarmTraceStore.API_ALLOW_WHILE_IDLE
                 }
             }
         } catch (e: SecurityException) {
             try {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                AlarmTraceStore.API_EXACT_ALLOW_WHILE_IDLE
             } catch (e2: SecurityException) {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                AlarmTraceStore.API_ALLOW_WHILE_IDLE
             }
         }
+        // V2.5：可观测性埋点——异步落诊断记录，不阻塞闹钟注册
+        AlarmTraceStore.get(context).recordScheduledAsync(
+            todoId = alarm.todoId,
+            title = title,
+            triggerAt = alarm.triggerAt,
+            scheduledAt = System.currentTimeMillis(),
+            api = api,
+            source = source,
+        )
     }
 
     override fun cancel(alarm: ReminderAlarm) {
@@ -64,6 +82,8 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
             putExtra(AlarmReceiver.EXTRA_TODO_ID, alarm.todoId)
             putExtra(AlarmReceiver.EXTRA_TITLE, title)
             putExtra(AlarmReceiver.EXTRA_KIND, alarm.kind.name)
+            // V2.5：携带计划触发时刻，用于到达埋点与偏差计算
+            putExtra(AlarmReceiver.EXTRA_TRIGGER_AT, alarm.triggerAt)
         }
         return PendingIntent.getBroadcast(context, fireRequestCode(alarm), intent, pendingFlags())
     }

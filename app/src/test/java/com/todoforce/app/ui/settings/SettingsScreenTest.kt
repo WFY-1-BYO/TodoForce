@@ -2,11 +2,14 @@ package com.todoforce.app.ui.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.todoforce.app.alarm.AlarmTrace
+import com.todoforce.app.alarm.AlarmTraceStore
 import com.todoforce.app.net.ShareState
 import com.todoforce.app.ui.theme.TodoForceTheme
 import org.junit.Assert.assertEquals
@@ -102,5 +105,65 @@ class SettingsScreenTest {
         }
         rule.onNodeWithTag("reduce_motion_switch").performScrollTo().performClick()
         assertEquals(listOf(true), toggled)
+    }
+
+    @Test
+    fun alarmDiagnosticCardShowsLatestTrace() {
+        val triggerAt = 1_700_000_000_000L
+        val withDiag = state.copy(
+            recentAlarms = listOf(
+                AlarmTrace(
+                    todoId = "t1",
+                    title = "交作业",
+                    triggerAt = triggerAt,
+                    scheduledAt = triggerAt - 10_000L,
+                    api = AlarmTraceStore.API_ALARM_CLOCK,
+                    arrivedAt = triggerAt + 67_000L,
+                    ringStartedAt = triggerAt + 67_200L,
+                    source = AlarmTraceStore.SOURCE_APP_START,
+                )
+            ),
+            scheduledAlarmCount = 1,
+            nextAlarmAt = triggerAt,
+            pendingScheduledCount = 1,
+        )
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = withDiag,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("alarm_diagnostic_card").assertIsDisplayed()
+        rule.onNodeWithTag("alarm_diag_line_0").assertTextContains("+67s", substring = true)
+        rule.onNodeWithTag("alarm_diag_registered").assertTextContains("1 条", substring = true)
+    }
+
+    @Test
+    fun alarmDiagnosticCardWarnsWhenPendingButNoRegisteredAlarm() {
+        val withR1 = state.copy(
+            recentAlarms = emptyList(),
+            scheduledAlarmCount = 0,
+            pendingScheduledCount = 2,
+        )
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = withR1,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("alarm_diag_r1_hint").assertIsDisplayed()
+        rule.onNodeWithTag("alarm_diag_registered").assertTextContains("0 条", substring = true)
     }
 }

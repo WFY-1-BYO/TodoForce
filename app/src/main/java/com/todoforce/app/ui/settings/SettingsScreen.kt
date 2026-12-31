@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.todoforce.app.alarm.AlarmTraceStore
 import com.todoforce.app.ui.components.SoftCard
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
@@ -184,6 +185,9 @@ fun SettingsScreen(
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        // V2.5：提醒诊断卡（放在「全部就绪」下方，沿用 SoftCard 样式）
+        AlarmDiagnosticCard(state)
         Spacer(Modifier.height(12.dp))
 
         state.items.forEach { item ->
@@ -605,6 +609,66 @@ private fun AiConfigCard(
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("ai_save"),
                 ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+            }
+        }
+    }
+}
+
+/** V2.5：提醒诊断卡——展示最近 3 条 AlarmTrace 与已注册闹钟数，用于区分 R1/R2/R3/R4。 */
+@Composable
+private fun AlarmDiagnosticCard(state: SettingsUiState) {
+    SoftCard(Modifier.fillMaxWidth().testTag("alarm_diagnostic_card")) {
+        Column {
+            Text("提醒诊断", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            if (state.recentAlarms.isEmpty()) {
+                Text(
+                    "暂无提醒记录：设一条提醒后，这里会显示 计划 / 到达 / 响铃 时间。",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                state.recentAlarms.take(3).forEachIndexed { index, trace ->
+                    if (index > 0) Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (index == 0) "最近一次提醒" else "更早一条",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val arrived = trace.arrivedAt?.let { AlarmTraceStore.formatClock(it) } ?: "未到达"
+                    val delta = AlarmTraceStore.formatDelta(trace.triggerAt, trace.arrivedAt)
+                        ?.let { "（$it）" }.orEmpty()
+                    val ring = trace.ringStartedAt?.let { AlarmTraceStore.formatClock(it) } ?: "未响铃"
+                    Text(
+                        "计划 ${AlarmTraceStore.formatClock(trace.triggerAt)} · 到达 $arrived$delta · 响铃 $ring",
+                        fontSize = 11.sp,
+                        modifier = Modifier.testTag("alarm_diag_line_$index"),
+                    )
+                    val name = trace.title.ifBlank { trace.todoId.ifBlank { "未知任务" } }
+                    Text(
+                        "路径：${AlarmTraceStore.sourceLabel(trace.source)} · $name",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            val next = state.nextAlarmAt?.let { "（最近 ${AlarmTraceStore.formatMinute(it)}）" } ?: ""
+            val noAlarmWithPending = state.pendingScheduledCount > 0 && state.scheduledAlarmCount == 0
+            Text(
+                "已注册闹钟：${state.scheduledAlarmCount} 条$next",
+                fontSize = 11.sp,
+                color = if (noAlarmWithPending) Coral else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("alarm_diag_registered"),
+            )
+            if (noAlarmWithPending) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "⚠ 有 ${state.pendingScheduledCount} 条待办但已注册闹钟 0 条：闹钟可能被系统清除，打开 App 会自动重排",
+                    fontSize = 10.sp,
+                    color = Coral,
+                    modifier = Modifier.testTag("alarm_diag_r1_hint"),
+                )
             }
         }
     }

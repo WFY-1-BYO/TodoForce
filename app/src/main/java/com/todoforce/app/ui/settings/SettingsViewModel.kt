@@ -13,16 +13,20 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.todoforce.app.alarm.AlarmReceiver
+import com.todoforce.app.alarm.AlarmTrace
+import com.todoforce.app.alarm.AlarmTraceStore
 import com.todoforce.app.alarm.ReminderSession
 import com.todoforce.app.data.model.TodoItem
 import com.todoforce.app.data.prefs.SettingsRepository
 import com.todoforce.app.data.repository.TodoRepository
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ReliabilityItem(
     val key: String,
@@ -49,6 +53,11 @@ data class SettingsUiState(
     /** V2.3：MCP 接入向导的连接测试状态。 */
     val mcpTesting: Boolean = false,
     val mcpTestResult: String? = null,
+    /** V2.5：提醒诊断——最近 3 条 AlarmTrace（最新在前）与已注册闹钟数量。 */
+    val recentAlarms: List<AlarmTrace> = emptyList(),
+    val scheduledAlarmCount: Int = 0,
+    val nextAlarmAt: Long? = null,
+    val pendingScheduledCount: Int = 0,
 )
 
 /** 设置/可靠性页（T7/T8）：逐项权限状态 + vivo 保活引导 + 5分钟测试提醒。 */
@@ -90,6 +99,38 @@ class SettingsViewModel(
             foregroundServiceRunning = ReminderSession.active.value,
         )
     }
+
+    /**
+     * V2.5：异步加载提醒诊断数据（AlarmTrace 最近 3 条 + 已注册闹钟数），不阻塞页面刷新。
+     * 由设置页进入时显式触发，避免与现有刷新流程耦合。
+     */
+    fun refreshDiagnostics() {
+        viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                runCatching {
+                    AlarmDiagnosticsSnapshot(
+                        recent = AlarmTraceStore.get(context).traces().takeLast(3).reversed(),
+                        scheduledCount = repo.scheduledAlarmCount(),
+                        nextAt = repo.nextScheduledAlarmAt(),
+                        pendingCount = repo.pendingScheduledCount(),
+                    )
+                }.getOrNull()
+            } ?: return@launch
+            _state.value = _state.value.copy(
+                recentAlarms = snapshot.recent,
+                scheduledAlarmCount = snapshot.scheduledCount,
+                nextAlarmAt = snapshot.nextAt,
+                pendingScheduledCount = snapshot.pendingCount,
+            )
+        }
+    }
+
+    private data class AlarmDiagnosticsSnapshot(
+        val recent: List<AlarmTrace>,
+        val scheduledCount: Int,
+        val nextAt: Long?,
+        val pendingCount: Int,
+    )
 
     private fun buildItems(): List<ReliabilityItem> {
         val notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -281,6 +322,7 @@ class SettingsViewModel(
                 putExtra(AlarmReceiver.EXTRA_ALARM_ID, "")
                 putExtra(AlarmReceiver.EXTRA_TODO_ID, "")
                 putExtra(AlarmReceiver.EXTRA_TITLE, "全屏提醒测试")
+                putExtra(AlarmReceiver.EXTRA_TRIGGER_AT, triggerAt)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

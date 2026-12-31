@@ -449,7 +449,7 @@ fun AppRoot() {
                     )
 
                     Tab.SETTINGS -> {
-                        LaunchedEffect(pageTab) { settingsVm.refresh() }
+                        LaunchedEffect(pageTab) { settingsVm.refresh(); settingsVm.refreshDiagnostics() }
                         // G5：从系统设置页返回（ON_RESUME）自动刷新，无需手动点「刷新状态」
                         val lifecycleOwner = LocalLifecycleOwner.current
                         DisposableEffect(lifecycleOwner) {
@@ -468,7 +468,7 @@ fun AppRoot() {
                         SettingsScreen(
                             state = settingsState,
                             isPad = isPad,
-                            onRefresh = settingsVm::refresh,
+                            onRefresh = { settingsVm.refresh(); settingsVm.refreshDiagnostics() },
                             onOpenSetting = { key ->
                                 // G4：不做 resolveActivity 预检（Android 11+ 包可见性会误判为 null、导致只弹窗不跳转），
                                 // 直接 startActivity，捕获异常后按顺序回退下一个系统页

@@ -3,6 +3,8 @@ package com.todoforce.app.alarm
 import android.content.Context
 import android.util.Log
 import com.todoforce.app.di.AppContainer
+import com.todoforce.app.domain.alarm.ReminderPlanner
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,13 +27,25 @@ object MissedRecallGate {
             try {
                 val missed = container.coordinator.scanMissed()
                 // 兜底重建：任何方式被清后台后，打开 App 即恢复全部待触发闹钟
-                val rescheduled = runCatching { container.coordinator.rescheduleAll() }
+                val rescheduled = runCatching {
+                    container.coordinator.rescheduleAll(AlarmTraceStore.SOURCE_APP_START)
+                }
                     .onFailure { Log.e("MissedRecallGate", "reschedule failed", it) }
                     .getOrDefault(0)
                 Log.i("MissedRecallGate", "startup scan missed=${missed.size} rescheduled=$rescheduled")
                 if (missed.isNotEmpty()) {
                     // V2.3：被超级省电/后台清理杀掉后再次打开 App，补发错过的提醒
                     val first = missed.first()
+                    val triggerAt = ReminderPlanner.exactInstant(first, ZoneId.systemDefault())
+                        ?.toEpochMilli() ?: 0L
+                    // V2.5：补发埋点——明确标记为 APP_START 补发，诊断卡可区分「到达晚」与「补发」
+                    AlarmTraceStore.get(context).recordFallbackAsync(
+                        todoId = first.id,
+                        title = first.title,
+                        triggerAt = triggerAt,
+                        at = System.currentTimeMillis(),
+                        source = AlarmTraceStore.SOURCE_APP_START,
+                    )
                     runCatching {
                         ReminderService.start(
                             context = context,
@@ -39,6 +53,7 @@ object MissedRecallGate {
                             title = first.title,
                             timeText = first.time ?: "",
                             missed = true,
+                            triggerAt = triggerAt.takeIf { it > 0L },
                         )
                     }.onFailure { Log.e("MissedRecallGate", "start missed reminder failed", it) }
                     onMissed?.invoke()

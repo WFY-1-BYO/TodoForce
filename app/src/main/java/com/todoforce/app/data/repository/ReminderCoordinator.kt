@@ -1,5 +1,6 @@
 package com.todoforce.app.data.repository
 
+import com.todoforce.app.alarm.AlarmTraceStore
 import com.todoforce.app.data.local.ReminderAlarmDao
 import com.todoforce.app.data.local.TodoDao
 import com.todoforce.app.data.model.AckAction
@@ -32,7 +33,10 @@ class ReminderCoordinator(
 ) {
 
     /** 为待办注册提前 + 到点闹钟，返回新落库的闹钟记录（未来的）。 */
-    suspend fun scheduleFor(item: TodoItem): List<ReminderAlarm> {
+    suspend fun scheduleFor(
+        item: TodoItem,
+        source: String = AlarmTraceStore.SOURCE_SCHEDULE,
+    ): List<ReminderAlarm> {
         cancelScheduled(item.id)
         val now = Instant.ofEpochMilli(clock.nowMillis())
         val triggers = ReminderPlanner.triggersFor(item, now, zone)
@@ -46,7 +50,7 @@ class ReminderCoordinator(
         }
         created.forEach { alarm ->
             alarmDao.upsert(alarm)
-            gateway.set(alarm, item.title)
+            gateway.set(alarm, item.title, source)
         }
         return created
     }
@@ -139,7 +143,7 @@ class ReminderCoordinator(
             state = AlarmState.SCHEDULED,
         )
         alarmDao.upsert(alarm)
-        gateway.set(alarm, todo.title)
+        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE)
         return snoozed
     }
 
@@ -152,7 +156,7 @@ class ReminderCoordinator(
             state = AlarmState.SCHEDULED,
         )
         alarmDao.upsert(alarm)
-        gateway.set(alarm, todo.title)
+        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE)
     }
 
     /** 重复任务完成后生成下一周期实例（P3 能力，MVP 已可用；H3 起支持自定义重复）。 */
@@ -176,11 +180,13 @@ class ReminderCoordinator(
     }
 
     /** 重启/启动时重排未来闹钟，返回重排数量。 */
-    suspend fun rescheduleAll(): Int {
+    suspend fun rescheduleAll(
+        source: String = AlarmTraceStore.SOURCE_RESCHEDULE,
+    ): Int {
         val pending = todoDao.getScheduledPending()
         var count = 0
         pending.forEach { item ->
-            val created = scheduleFor(item)
+            val created = scheduleFor(item, source)
             if (created.isNotEmpty()) count++
         }
         todoDao.getSnoozed().forEach { item ->
@@ -193,7 +199,7 @@ class ReminderCoordinator(
                     state = AlarmState.SCHEDULED,
                 )
                 alarmDao.upsert(alarm)
-                gateway.set(alarm, item.title)
+                gateway.set(alarm, item.title, source)
                 count++
             }
         }

@@ -99,6 +99,13 @@ class TodoRepository(
 
     suspend fun count(): Int = todoDao.count()
 
+    /** V2.5：设置页「提醒诊断」卡用——已注册（SCHEDULED）闹钟数量 / 最近触发时刻 / 待办数。 */
+    suspend fun scheduledAlarmCount(): Int = alarmDao.allScheduled().size
+
+    suspend fun nextScheduledAlarmAt(): Long? = alarmDao.allScheduled().minOfOrNull { it.triggerAt }
+
+    suspend fun pendingScheduledCount(): Int = todoDao.getScheduledPending().size
+
     /** V2.2：热点同步用，导出全量待办。 */
     suspend fun exportAll(): List<TodoItem> = todoDao.getAll()
 

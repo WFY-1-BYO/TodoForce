@@ -19,6 +19,14 @@ class AlarmReceiver : BroadcastReceiver() {
         val todoId = intent.getStringExtra(EXTRA_TODO_ID).orEmpty()
         val alarmId = intent.getStringExtra(EXTRA_ALARM_ID).orEmpty()
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "待办提醒" }
+        val triggerAt = intent.getLongExtra(EXTRA_TRIGGER_AT, 0L)
+        // V2.5：到达埋点——onReceive 第一行记录到达时刻，异步写 DataStore，不阻塞响铃
+        AlarmTraceStore.get(context).recordArrivedAsync(
+            todoId = todoId,
+            title = title,
+            triggerAt = triggerAt,
+            arrivedAt = System.currentTimeMillis(),
+        )
         val pending = goAsync()
         val app = context.applicationContext as TodoForceApp
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -37,7 +45,13 @@ class AlarmReceiver : BroadcastReceiver() {
                     finalTitle,
                     timeText.ifBlank { "现在" },
                 )
-                ReminderService.start(context, todoId, finalTitle, timeText)
+                ReminderService.start(
+                    context = context,
+                    todoId = todoId,
+                    title = finalTitle,
+                    timeText = timeText,
+                    triggerAt = triggerAt.takeIf { it > 0L },
+                )
             } catch (e: Exception) {
                 Log.e("AlarmReceiver", "handle fire failed", e)
             } finally {
@@ -52,6 +66,8 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_TODO_ID = "extra_todo_id"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_KIND = "extra_kind"
+        /** V2.5：计划触发时刻（毫秒），用于到达/响铃埋点匹配与偏差计算。 */
+        const val EXTRA_TRIGGER_AT = "extra_trigger_at"
     }
 }
 

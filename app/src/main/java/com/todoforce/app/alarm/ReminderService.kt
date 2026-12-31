@@ -121,7 +121,19 @@ class ReminderService : Service() {
         currentTitle = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "待办提醒" }
         currentTimeText = intent?.getStringExtra(EXTRA_TIME_TEXT).orEmpty()
         val missed = intent?.getBooleanExtra(EXTRA_MISSED, false) ?: false
+        val triggerAt = if (intent?.hasExtra(EXTRA_TRIGGER_AT) == true) {
+            intent.getLongExtra(EXTRA_TRIGGER_AT, 0L).takeIf { it > 0L }
+        } else {
+            null
+        }
         if (startedAt == 0L) startedAt = System.currentTimeMillis()
+        // V2.5：响铃埋点——在 startForegroundInternal 之前记录，异步写，不阻塞响铃
+        AlarmTraceStore.get(this).recordRingStartedAsync(
+            todoId = currentTodoId,
+            title = currentTitle,
+            triggerAt = triggerAt,
+            ringStartedAt = System.currentTimeMillis(),
+        )
 
         startForegroundInternal(missed)
         if (player == null && toneGenerator == null) {
@@ -374,6 +386,7 @@ class ReminderService : Service() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TIME_TEXT = "extra_time_text"
         const val EXTRA_MISSED = "extra_missed"
+        const val EXTRA_TRIGGER_AT = "extra_trigger_at"
 
         /** H1：全屏页拉起重试节奏（毫秒）。 */
         private val FULL_SCREEN_DELAYS = longArrayOf(0L, 1000L, 3000L, 8000L)
@@ -384,13 +397,21 @@ class ReminderService : Service() {
         /** V2.2：起始音量调高，避免渐强听起来像「铃声延迟几秒」。 */
         private const val START_VOLUME = 0.55f
 
-        fun start(context: Context, todoId: String, title: String, timeText: String, missed: Boolean = false) {
+        fun start(
+            context: Context,
+            todoId: String,
+            title: String,
+            timeText: String,
+            missed: Boolean = false,
+            triggerAt: Long? = null,
+        ) {
             val intent = Intent(context, ReminderService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TODO_ID, todoId)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_TIME_TEXT, timeText)
                 putExtra(EXTRA_MISSED, missed)
+                if (triggerAt != null) putExtra(EXTRA_TRIGGER_AT, triggerAt)
             }
             ContextCompat.startForegroundService(context, intent)
         }
