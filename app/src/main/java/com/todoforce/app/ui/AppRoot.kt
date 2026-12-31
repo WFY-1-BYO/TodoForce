@@ -596,8 +596,10 @@ fun AppRoot() {
             val heightPx = with(density) { maxHeight.toPx() }
             val edgePx = with(density) { 26.dp.toPx() }
 
-            // 基础页：Tab 抽纸 / 导入右推时保持在底层
-            if (showBasePage) {
+            // 基础页：标准路径下 Tab 抽纸 / 导入右推时保持在底层；
+            // V2.5 B1：降级路径不叠页——有新页覆盖时不再渲染基础页，避免两页文字重叠
+            val overlayActive = sheetVisible || showImport || flipItem != null
+            if (showBasePage && !(motion.reduced && overlayActive)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -629,19 +631,28 @@ fun AppRoot() {
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // V2.5 B2：不透明背景，转场首帧不露黑
+                        .background(MaterialTheme.colorScheme.background)
                         .graphicsLayer {
                             val p = sheetProgress.value
                             if (motion.reduced) {
                                 alpha = 1f - p
                             } else {
                                 translationY = p * heightPx
-                                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                                clip = true
-                                shadowElevation = if (p > 0.001f) 14.dp.toPx() else 0f
+                                // V2.5 B3：仅未铺满时才裁圆角/投影；p == 0 必须 clip=false，避免顶部圆角缺口
+                                if (p > 0.001f) {
+                                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                                    clip = true
+                                    shadowElevation = 14.dp.toPx()
+                                } else {
+                                    clip = false
+                                    shadowElevation = 0f
+                                }
                             }
                         }
                         .verticalDragProgress(
-                            enabled = !motion.reduced,
+                            // V2.5 B4：已提交铺满后禁止再拖动整页
+                            enabled = !motion.reduced && !sheetCommitted,
                             onDragStart = {
                                 sheetProgress.dragStart()
                                 sheetDragStart.value = sheetProgress.value
@@ -662,7 +673,8 @@ fun AppRoot() {
                 ) {
                     Crossfade(
                         targetState = sheetTab,
-                        animationSpec = tween(motion.crossfadeMs),
+                        // V2.5 B1：降级路径不再交叉淡化，避免与旧页叠影
+                        animationSpec = tween(if (motion.reduced) 0 else motion.crossfadeMs),
                         label = "tab_sheet_content",
                     ) { target ->
                         if (target != null) pageContent(target)
@@ -686,6 +698,7 @@ fun AppRoot() {
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
                         .graphicsLayer {
                             val q = pushProgress.value
                             if (motion.reduced) {

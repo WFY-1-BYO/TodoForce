@@ -520,6 +520,8 @@ fun TodoCard(
     val scope = rememberCoroutineScope()
     var deleting by remember(item.id) { mutableStateOf(false) }
     val deleteOffset = remember(item.id) { Animatable(0f) }
+    // V2.5 B5：删除位移按 dp 换算，手机/平板视觉一致
+    val deleteShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
     val deleteAlpha = remember(item.id) { Animatable(1f) }
     // V2.3：勾选完成 150ms 标题置灰（勾选框由 Material3 自带过渡）
     val titleColor by animateColorAsState(
@@ -592,7 +594,7 @@ fun TodoCard(
                         val duration = if (motion.reduced) 0 else motion.deleteMs
                         val spec = tween<Float>(durationMillis = duration, easing = FastOutSlowInEasing)
                         coroutineScope {
-                            launch { deleteOffset.animateTo(96f, spec) }
+                            launch { deleteOffset.animateTo(deleteShiftPx, spec) }
                             launch { deleteAlpha.animateTo(0f, spec) }
                         }
                         onDelete(item)
