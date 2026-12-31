@@ -5,6 +5,14 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+fun signingProp(gradleName: String, envName: String): String =
+    (project.findProperty(gradleName) as String?) ?: System.getenv(envName) ?: ""
+
+val tfKeystore = signingProp("todoforce.keystore", "TODOFORCE_KEYSTORE")
+val tfStorePassword = signingProp("todoforce.storePassword", "TODOFORCE_STOREPASS")
+val tfKeyAlias = signingProp("todoforce.keyAlias", "TODOFORCE_KEYALIAS")
+val tfKeyPassword = signingProp("todoforce.keyPassword", "TODOFORCE_KEYPASS")
+
 android {
     namespace = "com.todoforce.app"
     compileSdk = 34
@@ -18,10 +26,28 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (tfKeystore.isNotBlank()) {
+            create("release") {
+                storeFile = file(tfKeystore)
+                storePassword = tfStorePassword
+                keyAlias = tfKeyAlias
+                keyPassword = tfKeyPassword
+                // V2.6：显式启用 v1 + v2 + v3；v3-only 会被 vivo 安装器判为「缺乏开发者证书」
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (tfKeystore.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
