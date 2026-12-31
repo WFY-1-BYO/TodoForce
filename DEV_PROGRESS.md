@@ -5,7 +5,36 @@
 > minSdk 29（Android 10，覆盖 vivo S7） · targetSdk 34 · 包名 `com.todoforce.app`
 > 设备适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏） / vivo S7（强提醒端，后台保活重点）
 
-**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0`、`release/v2.1` + `v2.1.0`、`release/v2.2` + `v2.2.0`、`release/v2.3` + `v2.3.0` 全部冻结；V2.4 全部工作在 `release/v2.4`。
+**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0`、`release/v2.1` + `v2.1.0`、`release/v2.2` + `v2.2.0`、`release/v2.3` + `v2.3.0` 全部冻结；V2.4 在 `release/v2.4`、V2.5 在 `release/v2.5`；V2.6 全部工作在 `release/v2.6`。
+
+## 0.7 V2.6 安装签名修复 + 后台高耗电确认 + iOS Snappy 动效整改（2026-12-31）
+
+分支：`release/v2.6`（从 `release/v2.5` 拉出）；版本 `2.6` / versionCode `9`。详见 `HANDOFF-v2.6.md`。
+
+### 一、反馈问题修复
+
+| 问题 | 根因 | 修复 |
+| --- | --- | --- |
+| vivo 安装失败「安装包缺乏开发者证书 / 软件包似乎无效」 | v2.5 APK 只带 v3 签名（v1/v2 为 false），vivo 安装器检测读不到开发者证书 | `app/build.gradle.kts` 的 release `signingConfigs` 显式开启 `v1 + v2 + v3`，同一 keystore；`apksigner verify --min-sdk-version 21 --max-sdk-version 34` 三方案均 true |
+| 没点允许但 App 显示后台高耗电「已开启」 | 离开系统页 `ON_RESUME` 即自动 `confirmBackendHighPower()` | 删除自动确认；高耗电引导弹窗新增「我已允许」（`guide_confirm_high_power`）显式确认；未确认文案改为「尚未确认…」 |
+| 省电/超级省电模式降级动效（反馈：优美动效是必要的） | `MotionPolicy` 将 `isPowerSaveMode` 计入降级原因 | 移除 `POWER_SAVE` 降级原因，省电/超级省电保留完整动效；保留应用内开关、低内存、系统动画缩放为 0 |
+
+### 二、V2.6 iOS Snappy 动效整改
+
+| 场景 | 参数 | 实现 |
+| --- | --- | --- |
+| Dock 四按钮切换 | 340ms ζ0.85 stiffness 366；按下反馈除外 | 新 `DockBar`：`#E4ECE8` 胶囊高 30/圆角 15/宽=项宽−16，`translateX` 弹簧；新图标 scale 0.90→1（峰值≤1.01），旧图标回 1；颜色 clamp 插值；可打断；reduced 立即到位 |
+| 顶部「新建 / 导入」 | 按下 80ms 线性到 0.93；松手 220ms ζ0.85 stiffness 873 | `PillAction` 共用 press 进度：按钮 0.93、亮度 0.92、`＋/↓` rotate 0→90°、scale 1→1.14；导入补 ↓ 图标 |
+| 新建事件规划面板 | 进入 500ms ζ0.85 stiffness 169；退出 280ms ζ0.90 stiffness 539；错峰 60ms | `NewTodoDialog` 改为底部弹出：translateY 100%→0 + 遮罩 0→0.34（clamp）；4 行内容 + 保存按 60ms 错峰上浮 12dp 淡入；取消/遮罩/保存走退出弹簧 |
+| 公共 token | 单一来源 | `ui/motion/SnappyMotion.kt` `SnappyTokens`；三处共用 |
+
+### 三、验收
+
+- 全量单测：**238 项通过 / 0 失败**（v2.5 基线 223 + 新增 15；`MotionSpecTest`/`MotionPolicyTest` 中省电降级断言按 V2.6 需求更新）。
+- 构建：release APK 签名 v1/v2/v3 全部通过，versionCode 9 / versionName 2.6。
+- 真机验收（动效时长/手感/颜色/黑帧、vivo 安装与高耗电系统页）：**需真机验证**（无 adb/模拟器）。
+
+---
 
 ## 0.6 V2.5 提醒准时性 + 动效降级修复（2026-12-31）
 

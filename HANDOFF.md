@@ -1,6 +1,7 @@
 # TodoForce 交接文档（新 AI Agent 请先读我）
 
-> **v2.5 已完成**：见根目录 `HANDOFF-v2.5.md`（提醒准时性诊断/修复 + 动效降级修复，2026-12-31）；代码在 `release/v2.5`，versionName 2.5 / versionCode 8，全量单测 223 项通过，签名 APK 已构建（新 keystore，与 v2.4 不兼容覆盖）。
+> **v2.6 已完成**：见根目录 `HANDOFF-v2.6.md`（安装签名 v1/v2/v3 修复 + 高耗电显式确认 + 省电保留动效 + iOS Snappy 动效整改，2026-12-31）；代码在 `release/v2.6`，versionName 2.6 / versionCode 9，全量单测 238 项通过，签名 APK 已构建（与 v2.4 不兼容，需先卸载旧版）。
+> v2.5 记录见 `HANDOFF-v2.5.md`（提醒准时性诊断/修复 + 动效降级修复）；代码在 `release/v2.5`，versionName 2.5 / versionCode 8，全量单测 223 项通过。
 > 用途：把项目现状、规格约束、构建/发布方法、踩过的坑一次性交接给下一位开发者 / AI Agent。
 > 写于 2026-12-31，对应分支 `release/v2.4`，tag `v2.4.0`，提交 `6a9cfd3`。
 > 最新代码在 **`release/v2.4`**；`main` 只是 V1.0 基线（冻结，不含 V2.x 代码）。
