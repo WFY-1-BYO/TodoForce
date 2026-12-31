@@ -108,6 +108,15 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "最近任务里下拉锁定卡片，避免被一键清理",
         ),
     ),
+    "high_power" to SettingGuide(
+        title = "允许后台高耗电（vivo）",
+        steps = listOf(
+            "点击「去设置」进入应用详情页（vivo/iQOO 可再从 i管家进入）",
+            "打开 i管家 → 应用管理 → TodoForce → 电池 / 后台高耗电 → 允许",
+            "这是独立于「电池优化白名单」的另一套开关，系统没有 API 可查询",
+            "允许后回到本页即记为已确认，可减少后台被冻结导致的提醒延迟",
+        ),
+    ),
     "power_save" to SettingGuide(
         title = "省电 / 超级省电模式限制",
         steps = listOf(

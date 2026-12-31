@@ -31,6 +31,8 @@ data class UserSettings(
     val customRingtoneName: String = "",
     /** V2.3：应用内「减少动效」开关（降级为约 150ms 纯淡入）。 */
     val reduceMotion: Boolean = false,
+    /** V2.5 F5：vivo「后台高耗电」开关已手动确认（系统无 API 可查）。 */
+    val backendHighPowerConfirmed: Boolean = false,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -51,6 +53,7 @@ class SettingsRepository(private val context: Context) {
         val AI_MODEL = stringPreferencesKey("ai_model")
         val CUSTOM_RINGTONE_NAME = stringPreferencesKey("custom_ringtone_name")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val BACKEND_HIGH_POWER = booleanPreferencesKey("backend_high_power_confirmed")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -68,6 +71,7 @@ class SettingsRepository(private val context: Context) {
             aiModel = prefs[Keys.AI_MODEL].orEmpty(),
             customRingtoneName = prefs[Keys.CUSTOM_RINGTONE_NAME].orEmpty(),
             reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+            backendHighPowerConfirmed = prefs[Keys.BACKEND_HIGH_POWER] ?: false,
         )
     }
 
@@ -139,6 +143,11 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.REDUCE_MOTION] = enabled
         }
+    }
+
+    /** V2.5 F5：vivo 后台高耗电手动确认。 */
+    suspend fun setBackendHighPowerConfirmed(confirmed: Boolean) {
+        context.settingsDataStore.edit { it[Keys.BACKEND_HIGH_POWER] = confirmed }
     }
 
     private fun decodeOffsets(raw: String?): List<Int> =        raw?.split(",")?.mapNotNull { it.trim().toIntOrNull()?.takeIf { v -> v in 1..1440 } }

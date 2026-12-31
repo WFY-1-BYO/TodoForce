@@ -98,4 +98,41 @@ class SettingsViewModelTest {
         }
         assertTrue(saved.autostartConfirmed)
     }
+
+    @Test
+    fun `high power item is listed and flips to granted after confirm`() {
+        val before = vm.state.value
+        assertEquals(9, before.total)
+        assertEquals("high_power", before.items[7].key)
+        assertFalse(before.items.first { it.key == "high_power" }.granted)
+
+        vm.setBackendHighPowerConfirmed(true)
+
+        val after = vm.state.value
+        val item = after.items.first { it.key == "high_power" }
+        assertTrue(item.granted)
+        assertEquals("已按引导在系统页允许后台高耗电（系统无 API 可校验）", item.description)
+        assertEquals(before.readyCount + 1, after.readyCount)
+    }
+
+    @Test
+    fun `high power intent falls back to app details`() {
+        val intents = vm.settingsIntents("high_power")
+        assertTrue(intents.isNotEmpty())
+        val last = intents.last()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, last.action)
+        assertEquals(
+            "package:${ApplicationProvider.getApplicationContext<Context>().packageName}",
+            last.data.toString(),
+        )
+    }
+
+    @Test
+    fun `confirmBackendHighPower persists to preferences`() {
+        vm.confirmBackendHighPower()
+        val saved = runBlocking {
+            withTimeout(5_000) { settingsRepo.settings.first { it.backendHighPowerConfirmed } }
+        }
+        assertTrue(saved.backendHighPowerConfirmed)
+    }
 }

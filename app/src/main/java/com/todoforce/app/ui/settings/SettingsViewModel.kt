@@ -73,6 +73,9 @@ class SettingsViewModel(
     /** G5：厂商自启动无系统 API，只能记录用户「已去系统页确认」。 */
     private var autostartConfirmed = false
 
+    /** V2.5 F5：vivo「后台高耗电」无系统 API，只能记录用户已去系统页确认。 */
+    private var backendHighPowerConfirmed = false
+
     init {
         refresh()
     }
@@ -87,6 +90,18 @@ class SettingsViewModel(
     /** G5：从厂商自启动页返回后标记为已确认，待设置数立即变化。 */
     fun confirmAutostart() {
         viewModelScope.launch { settingsRepo.setAutostartConfirmed(true) }
+    }
+
+    /** V2.5 F5：由偏好流推送「后台高耗电」确认状态。 */
+    fun setBackendHighPowerConfirmed(confirmed: Boolean) {
+        if (backendHighPowerConfirmed == confirmed) return
+        backendHighPowerConfirmed = confirmed
+        refresh()
+    }
+
+    /** V2.5 F5：从 vivo 电池页返回后标记为已确认。 */
+    fun confirmBackendHighPower() {
+        viewModelScope.launch { settingsRepo.setBackendHighPowerConfirmed(true) }
     }
 
     fun refresh() {
@@ -197,6 +212,17 @@ class SettingsViewModel(
                 },
                 granted = autoStart,
                 actionLabel = if (autoStart) "再次设置" else "查看引导",
+            ),
+            ReliabilityItem(
+                key = "high_power",
+                title = "后台高耗电（vivo）",
+                description = if (backendHighPowerConfirmed) {
+                    "已按引导在系统页允许后台高耗电（系统无 API 可校验）"
+                } else {
+                    "vivo 需在 i管家 → 应用管理 → TodoForce → 电池 中允许后台高耗电（系统无 API）"
+                },
+                granted = backendHighPowerConfirmed,
+                actionLabel = if (backendHighPowerConfirmed) "再次设置" else "查看引导",
             ),
             ReliabilityItem(
                 key = "fgs",
@@ -372,7 +398,7 @@ class SettingsViewModel(
         "battery", "power_save" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
-        "autostart" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        "autostart", "high_power" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
         else -> null
@@ -407,6 +433,22 @@ class SettingsViewModel(
                     data = Uri.parse("package:${context.packageName}")
                 }
             )
+        }
+        "high_power" -> buildList {
+            if (isVivoFamily()) {
+                // vivo 后台高耗电通常位于 i管家/电池管理，无公开组件则回退应用详情页
+                add(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                )
+            } else {
+                add(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                )
+            }
         }
         else -> listOfNotNull(settingsIntent(key))
     }

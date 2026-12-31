@@ -147,6 +147,7 @@ fun AppRoot() {
     var editingTodo by remember { mutableStateOf<com.todoforce.app.data.model.TodoItem?>(null) }
     var showImport by remember { mutableStateOf(false) }
     // G5：去厂商自启动页后，返回时标记为已确认
+    var awaitingHighPowerReturn by rememberSaveable { mutableStateOf(false) }
     var awaitingAutostartReturn by rememberSaveable { mutableStateOf(false) }
     // H2：返回/侧滑手势拦截 —— 第一次只提示，第二次才真正退出
     var showExitHint by remember { mutableStateOf(false) }
@@ -210,6 +211,9 @@ fun AppRoot() {
     // G5：偏好里的自启动确认状态同步给设置页（重启后仍保持）
     LaunchedEffect(userSettings.autostartConfirmed) {
         settingsVm.setAutostartConfirmed(userSettings.autostartConfirmed)
+    }
+    LaunchedEffect(userSettings.backendHighPowerConfirmed) {
+        settingsVm.setBackendHighPowerConfirmed(userSettings.backendHighPowerConfirmed)
     }
 
     // 通知权限（Android 13+）
@@ -459,6 +463,10 @@ fun AppRoot() {
                                         awaitingAutostartReturn = false
                                         settingsVm.confirmAutostart()
                                     }
+                                    if (awaitingHighPowerReturn) {
+                                        awaitingHighPowerReturn = false
+                                        settingsVm.confirmBackendHighPower()
+                                    }
                                     settingsVm.refresh()
                                 }
                             }
@@ -486,6 +494,7 @@ fun AppRoot() {
                                 }
                                 if (opened) {
                                     if (key == "autostart") awaitingAutostartReturn = true
+                                    if (key == "high_power") awaitingHighPowerReturn = true
                                 } else {
                                     Toast.makeText(context, "未找到对应系统页面，请在系统设置中手动开启", Toast.LENGTH_LONG).show()
                                 }
