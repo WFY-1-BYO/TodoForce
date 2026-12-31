@@ -7,6 +7,40 @@
 
 **版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0`、`release/v2.1` + `v2.1.0`、`release/v2.2` + `v2.2.0`、`release/v2.3` + `v2.3.0` 全部冻结；V2.4 全部工作在 `release/v2.4`。
 
+## 0.6 V2.5 提醒准时性 + 动效降级修复（2026-12-31）
+
+分支：`release/v2.5`（从 `release/v2.4` 拉出）；版本 `2.5` / versionCode `8`。
+
+### 一、问题 A：提醒延迟
+
+| ID | 内容 | 实现与位置 |
+| --- | --- | --- |
+| 可观测性 | `AlarmTrace` 环形 50 条（DataStore JSON）+ 设置页「提醒诊断」卡 + logcat `TodoForceAlarm` | `alarm/AlarmTrace.kt`、`SettingsViewModel/SettingsScreen`、`AndroidAlarmGateway/Receiver/Service/MissedRecallGate/BootReceiver` |
+| F1 | 先响铃后落库：同步启动服务/全屏页，再 IO 协程写库 | `alarm/AlarmFireHandler.kt`、`AlarmReceiver.kt` |
+| F2 | 差量重排 + 全链路 Mutex；now ±2s 触发窗口不碰 | `ReminderCoordinator.kt` |
+| F3 | `isOverdue` 严格早于；仅触发窗口内 SCHEDULED 视为在响，陈旧记录按丢失补响 | `ReminderPlanner.kt`、`ReminderCoordinator.kt` |
+| F4a | 进程内动态监听退出省电/解锁，节流 60s | `alarm/SelfHeal.kt`、`ReconcileThrottle.kt`、`TodoForceApp.kt` |
+| F4b | JobScheduler 15 分钟周期对账，仅「有 PENDING 且无 SCHEDULED」时重排 | `alarm/ReconcileJobService.kt`、`ReconcileDecision.kt`、`AndroidManifest.xml` |
+| F5 | vivo 后台高耗电引导（第 8 项，共 9 项，手动确认） | `SettingsRepository`、`SettingsViewModel/Screen`、`AppRoot` |
+
+### 二、问题 B：动效
+
+| ID | 内容 | 实现 |
+| --- | --- | --- |
+| B1 | 降级不叠页 | `AppRoot.kt` 降级且存在覆盖页时隐藏基础页；`Crossfade` 降级 `tween(0)` |
+| B2 | 黑帧 | sheet / 导入容器加不透明背景 |
+| B3 | 圆角残留 | `p==0` 时 `clip=false`、`shadowElevation=0` |
+| B4 | 提交后可拖 | `enabled = !reduced && !sheetCommitted` |
+| B5 | 删除位移 | `TodayScreen.kt` 96px → `96.dp.toPx()` |
+| B6 | 降级原因可见 | `MotionReason` / `MotionDecision` / `rememberMotionDecision`；设置页显示「当前：标准 / 降级（原因：…）」 |
+| B7 | 行为单测 | `MotionPolicyTest` 等 7 个测试类 |
+
+### 三、验收结果
+
+- 全量单测：**223 项通过 / 0 失败**（基线 173 + 新增 50；未删除或改弱旧断言）。
+- 构建：`assembleRelease` 成功，使用新 keystore（`/workspace/.toolchain/todoforce-release.jks`，别名 `todoforce`）签名；**与 v2.4 不同签名，覆盖安装前需先卸载旧版**。
+- 真机验收（A-1~A-9 / B1–B7 渲染）：**需真机验证**（本环境无 adb/模拟器，未标记通过）。
+
 ---
 
 ## 0.5 V2.4 交互动效层 + V2.3 最终反馈补丁（2026-12-31）

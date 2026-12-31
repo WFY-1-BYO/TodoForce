@@ -4,7 +4,7 @@
 
 - minSdk 29（Android 10，覆盖 vivo S7）· targetSdk 34 · 包名 `com.todoforce.app`
 - 适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏）/ vivo S7（强提醒端）
-- 版本：**v2.4**（versionName `2.4` / versionCode `7`）
+- 版本：**v2.5**（versionName `2.5` / versionCode `8`）
 
 ## 版本隔离
 
@@ -16,7 +16,19 @@
 | `release/v2.1` + tag `v2.1.0` | V2.1：V1 遗留修复（H1–H3）+ OCR / 互传 / MCP / 小组件 / 自然语言，冻结 |
 | `release/v2.2` + tag `v2.2.0` | V2.2：V2.1 真机反馈修复（J1–J8），冻结 |
 | `release/v2.3` + tag `v2.3.0` | V2.3：V2.2 真机反馈修复（K1–K8），冻结 |
-| `release/v2.4` + tag `v2.4.0` | V2.4：交互动效层（三段转场 + 三个微动效 + 降级）+ 到点提醒可靠性 / 沉浸模式可读性补丁 |
+| `release/v2.4` + tag `v2.4.0` | V2.4：交互动效层（三段转场 + 三个微动效 + 降级）+ 到点提醒可靠性 / 沉浸模式可读性补丁，冻结 |
+| `release/v2.5` | V2.5：提醒准时性（可观测性 + F1–F5）+ 动效降级修复（B1–B7） |
+
+## V2.5 内容（提醒准时性 + 动效降级修复）
+
+- **可观测性**：新增 `AlarmTrace`（DataStore 环形 50 条）记录「调度 / 到达 / 响铃 / 补发」时间与 API、来源；设置页「全部就绪」下方新增「提醒诊断」卡显示最近 3 条与已注册闹钟数；logcat 统一 TAG `TodoForceAlarm`。
+- **F1 先响后落库**：到点广播先用 Intent 自带标题/时间启动前台响铃与全屏页，再异步落库，落库慢/失败不影响响铃。
+- **F2 差量重排 + 互斥**：`ReminderCoordinator` 全链路 `Mutex` 串行；`rescheduleAll` 差量模式保留已匹配 SCHEDULED、只补缺失/清过期，`now ±2s` 触发窗口内不取消不重设。
+- **F3 扫描边界**：`isOverdue` 改为严格早于（`now == exact` 不算过期）；仅触发窗口内存在 SCHEDULED 才视为正在触发，陈旧 SCHEDULED 按丢失补响。
+- **F4 自愈**：进程内存活时动态监听退出省电/解锁（节流 60s）；`ReconcileJobService` 以 `JobScheduler` 15 分钟周期对账兜底（有 PENDING 且无 SCHEDULED 才重排）。
+- **F5 vivo 后台高耗电引导**：设置页可靠性列表新增「后台高耗电（vivo）」手动确认项（共 9 项），沿用自启动确认模式。
+- **B1–B6 动效修复**：降级路径不再叠页（隐藏基础页 + 取消交叉淡化）、容器不透明背景去黑帧、`p==0` 取消圆角裁剪/投影、提交铺满后禁止拖动、删除位移 96px→96dp、设置页显示「当前：标准 / 降级（原因：…）」。
+- **B7 单测**：新增 `AlarmFireHandlerTest` / `ReminderCoordinatorRescheduleTest` / `ScanMissedTest` / `ReconcileDecisionTest` / `SelfHealGateTest` / `BootActionTest` / `MotionPolicyTest` 等，全量 223 项通过。
 
 ## V2.4 内容（交互动效层 + 提醒可靠性补丁）
 

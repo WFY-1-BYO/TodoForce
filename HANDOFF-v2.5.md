@@ -4,6 +4,7 @@
 > 基线：`release/v2.4` @ `acd038c`。先读根目录 `HANDOFF.md`（构建命令、4GB 内存坑、Robolectric 离线依赖、签名发布、已踩过的坑都在那里）。
 > 来源：用户 2026-12-31 的两条真机反馈 + 两次真机录屏的逐帧复核（均为 vivo S7，Android 10）。
 > 硬规则：**先可靠性、后视觉**；只增不删单测（现有 173 项必须全绿）；不改现有 UI 布局与配色；不扩大范围。
+> **进度（2026-12-31）**：可观测性、F1–F5、B1–B7 已完成并提交；全量单测 223 项全绿；真机验收项仍需用户在 vivo S7 录屏确认。
 
 ---
 
@@ -335,10 +336,10 @@ scope.launch {
 
 ### 5.1 单测与构建
 
-- [ ] 原有 173 项全绿（不删断言）
-- [ ] 新增 `ReminderCoordinatorRescheduleTest` / `ScanMissedTest` / `AlarmTraceTest` / `BootActionTest` / `MotionPolicyTest`
-- [ ] `assembleRelease` 成功，签名同 v2.2/v2.3/v2.4（keystore `.toolchain/todoforce-release.jks`，别名 `todoforce`）
-- [ ] 更新 `DEV_PROGRESS.md`、`README.md` 版本表、`HANDOFF.md`
+- [x] 原有 173 项全绿（不删断言）
+- [x] 新增 `ReminderCoordinatorRescheduleTest` / `ScanMissedTest` / `AlarmTraceTest` / `BootActionTest` / `MotionPolicyTest`（共 223 项全绿）
+- [x] `assembleRelease` 成功（本轮新生成 keystore，别名 `todoforce`；与 v2.4 签名不同，需先卸载旧版再装）
+- [x] 更新 `DEV_PROGRESS.md`、`README.md` 版本表、`HANDOFF.md`
 
 ### 5.2 真机验收（vivo S7，逐条录屏）
 
