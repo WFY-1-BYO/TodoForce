@@ -123,7 +123,8 @@ fun FocusScreen(
                 color = PureWhite,
                 fontSize = if (state.display.length > 5) 84.sp else 104.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Thin,
+                // V2.3：最低亮度下 Thin 字重过细难辨认，改为 Light 提亮数字可读性
+                fontWeight = FontWeight.Light,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
@@ -354,4 +355,6 @@ private fun KeepScreenOnAndImmersive() {
     }
 }
 
-private const val MIN_FOCUS_BRIGHTNESS = 0.01f
+// V2.3：纯黑底 + 局部文字发光，0.18 亮度在暗光可读且远低于常规亮度；
+// 真正熄屏会看不到倒计时，因此保留常亮并以最低可读亮度省电。
+private const val MIN_FOCUS_BRIGHTNESS = 0.18f

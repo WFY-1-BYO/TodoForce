@@ -99,6 +99,7 @@ class SettingsViewModel(
         val battery = batteryIgnored()
         val autoStart = autostartConfirmed
         val fgs = ReminderSession.active.value
+        val powerSave = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
         return listOf(
             ReliabilityItem(
                 key = "notification",
@@ -133,6 +134,17 @@ class SettingsViewModel(
                 title = "电池优化白名单",
                 description = if (battery) "已忽略电池优化" else "未加入白名单，后台可能被限制",
                 granted = battery,
+            ),
+            ReliabilityItem(
+                key = "power_save",
+                title = "省电 / 超级省电模式",
+                description = when {
+                    powerSave && !battery -> "当前处于省电模式且未加入白名单，系统可能延迟或拦截提醒"
+                    powerSave -> "当前处于省电模式，已加入白名单可降低漏响风险"
+                    else -> "未处于省电模式"
+                },
+                granted = !powerSave || battery,
+                actionLabel = if (battery) "查看" else "去设置",
             ),
             ReliabilityItem(
                 key = "autostart",
@@ -315,7 +327,7 @@ class SettingsViewModel(
         "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
             data = Uri.parse("package:${context.packageName}")
         }
-        "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        "battery", "power_save" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
         "autostart" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {

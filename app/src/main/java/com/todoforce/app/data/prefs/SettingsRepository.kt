@@ -29,6 +29,8 @@ data class UserSettings(
     val aiModel: String = "",
     /** V2.2：用户自定义铃声的显示名（空 = 使用系统默认闹铃）。 */
     val customRingtoneName: String = "",
+    /** V2.3：应用内「减少动效」开关（降级为约 150ms 纯淡入）。 */
+    val reduceMotion: Boolean = false,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "todoforce_settings")
@@ -48,6 +50,7 @@ class SettingsRepository(private val context: Context) {
         val AI_API_KEY = stringPreferencesKey("ai_api_key")
         val AI_MODEL = stringPreferencesKey("ai_model")
         val CUSTOM_RINGTONE_NAME = stringPreferencesKey("custom_ringtone_name")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     }
 
     val settings: Flow<UserSettings> = context.settingsDataStore.data.map { prefs ->
@@ -64,6 +67,7 @@ class SettingsRepository(private val context: Context) {
             aiApiKey = prefs[Keys.AI_API_KEY].orEmpty(),
             aiModel = prefs[Keys.AI_MODEL].orEmpty(),
             customRingtoneName = prefs[Keys.CUSTOM_RINGTONE_NAME].orEmpty(),
+            reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
         )
     }
 
@@ -127,6 +131,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCustomRingtoneName(name: String) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.CUSTOM_RINGTONE_NAME] = name.trim()
+        }
+    }
+
+    /** V2.3：应用内「减少动效」开关。 */
+    suspend fun setReduceMotion(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.REDUCE_MOTION] = enabled
         }
     }
 

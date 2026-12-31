@@ -1,5 +1,17 @@
 package com.todoforce.app.ui.today
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,9 +42,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -45,9 +66,12 @@ import com.todoforce.app.data.model.TodoStatus
 import com.todoforce.app.ui.components.MonthCalendar
 import com.todoforce.app.ui.components.SoftCard
 import com.todoforce.app.ui.components.WeekStrip
+import com.todoforce.app.ui.motion.LocalMotionSpec
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.util.DateFormats
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -73,9 +97,12 @@ fun TodayScreen(
     onNewTodo: () -> Unit,
     onImport: () -> Unit,
     onQuickAdd: () -> Unit = {},
+    onOpenCountdown: (CountdownItem, Rect) -> Unit = { _, _ -> },
+    hiddenCountdownId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val weekStart = state.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val motion = LocalMotionSpec.current
     Column(modifier.fillMaxSize().padding(horizontal = if (isPad) 28.dp else 16.dp)) {
         TodayTopBar(
             date = state.date,
@@ -111,27 +138,8 @@ fun TodayScreen(
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
                     onEditTodo = onEditTodo,
-                )
-            }
-
-            calendarExpanded -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                SoftCard(Modifier.fillMaxWidth()) {
-                    MonthCalendar(
-                        month = YearMonth.from(state.date),
-                        selectedDate = state.date,
-                        today = today,
-                        label = DateFormats.monthTitle(state.date),
-                        onSelect = onSelectDate,
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                TodayLists(
-                    state = state,
-                    today = today,
-                    twoColumn = false,
-                    onToggleTodo = onToggleTodo,
-                    onDeleteTodo = onDeleteTodo,
-                    onEditTodo = onEditTodo,
+                    onOpenCountdown = onOpenCountdown,
+                    hiddenCountdownId = hiddenCountdownId,
                 )
             }
 
@@ -146,11 +154,52 @@ fun TodayScreen(
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
                     onEditTodo = onEditTodo,
+                    onOpenCountdown = onOpenCountdown,
+                    hiddenCountdownId = hiddenCountdownId,
                 )
             }
 
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                WeekStrip(weekStart = weekStart, today = today, selectedDate = state.date, onSelect = onSelectDate)
+                // V2.3：展开/收起日历 180ms 高度动画，保留两种状态原有布局
+                AnimatedContent(
+                    targetState = calendarExpanded,
+                    transitionSpec = {
+                        (expandVertically(
+                            animationSpec = tween(motion.calendarMs),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(tween(motion.calendarMs))).togetherWith(
+                            shrinkVertically(
+                                animationSpec = tween(motion.calendarMs),
+                                shrinkTowards = Alignment.Top,
+                            ) + fadeOut(tween(motion.calendarMs)),
+                        ).using(
+                            SizeTransform(
+                                clip = true,
+                                sizeAnimationSpec = { _, _ -> tween(motion.calendarMs) },
+                            )
+                        )
+                    },
+                    label = "calendar_toggle",
+                ) { expanded ->
+                    if (expanded) {
+                        SoftCard(Modifier.fillMaxWidth()) {
+                            MonthCalendar(
+                                month = YearMonth.from(state.date),
+                                selectedDate = state.date,
+                                today = today,
+                                label = DateFormats.monthTitle(state.date),
+                                onSelect = onSelectDate,
+                            )
+                        }
+                    } else {
+                        WeekStrip(
+                            weekStart = weekStart,
+                            today = today,
+                            selectedDate = state.date,
+                            onSelect = onSelectDate,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 TodayLists(
                     state = state,
@@ -159,6 +208,8 @@ fun TodayScreen(
                     onToggleTodo = onToggleTodo,
                     onDeleteTodo = onDeleteTodo,
                     onEditTodo = onEditTodo,
+                    onOpenCountdown = onOpenCountdown,
+                    hiddenCountdownId = hiddenCountdownId,
                 )
             }
         }
@@ -254,6 +305,8 @@ private fun TodayLists(
     onToggleTodo: (TodoItem) -> Unit,
     onDeleteTodo: (TodoItem) -> Unit,
     onEditTodo: (TodoItem) -> Unit,
+    onOpenCountdown: (CountdownItem, Rect) -> Unit,
+    hiddenCountdownId: String?,
 ) {
     if (twoColumn) {
         Row(modifier.fillMaxSize()) {
@@ -316,7 +369,13 @@ private fun TodayLists(
                 SectionTitle("倒数日", "升序")
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(state.countdowns, key = { it.item.id }) { CountdownCard(it) }
+                    items(state.countdowns, key = { it.item.id }) {
+                        CountdownCard(
+                            item = it,
+                            badgeAlpha = if (hiddenCountdownId == it.item.id) 0f else 1f,
+                            onClick = { rect -> onOpenCountdown(it, rect) },
+                        )
+                    }
                     if (state.countdowns.isEmpty()) {
                         item { EmptyHint("新建“倒数日/生日/纪念日”后会显示在这里") }
                     }
@@ -382,7 +441,11 @@ private fun TodayLists(
             SectionTitle("倒数日", "按剩余天数升序")
             Spacer(Modifier.height(8.dp))
             state.countdowns.forEach { item ->
-                CountdownCard(item)
+                CountdownCard(
+                    item = item,
+                    badgeAlpha = if (hiddenCountdownId == item.item.id) 0f else 1f,
+                    onClick = { rect -> onOpenCountdown(item, rect) },
+                )
                 Spacer(Modifier.height(10.dp))
             }
             if (state.countdowns.isEmpty()) {
@@ -428,10 +491,18 @@ const val PRIORITY_LEGEND = "优先级：高 = 最优先 · 中 = 默认 · 低 
 
 @Composable
 private fun SectionTitle(title: String, subtitle: String) {
+    val motion = LocalMotionSpec.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.width(8.dp))
-        Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // V2.3：完成计数变化 150ms 淡入淡出
+        Crossfade(
+            targetState = subtitle,
+            animationSpec = tween(motion.microMs),
+            label = "section_subtitle",
+        ) { text ->
+            Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -445,7 +516,26 @@ fun TodoCard(
     onEdit: ((TodoItem) -> Unit)? = null,
 ) {
     val done = item.status == TodoStatus.COMPLETED
-    SoftCard(modifier.fillMaxWidth().testTag("todo_card_${item.title}")) {
+    val motion = LocalMotionSpec.current
+    val scope = rememberCoroutineScope()
+    var deleting by remember(item.id) { mutableStateOf(false) }
+    val deleteOffset = remember(item.id) { Animatable(0f) }
+    val deleteAlpha = remember(item.id) { Animatable(1f) }
+    // V2.3：勾选完成 150ms 标题置灰（勾选框由 Material3 自带过渡）
+    val titleColor by animateColorAsState(
+        targetValue = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(durationMillis = motion.microMs),
+        label = "todo_title_color",
+    )
+    SoftCard(
+        modifier
+            .fillMaxWidth()
+            .testTag("todo_card_${item.title}")
+            .graphicsLayer {
+                translationX = deleteOffset.value
+                alpha = deleteAlpha.value
+            }
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
                 checked = done,
@@ -461,7 +551,7 @@ fun TodoCard(
                 Text(
                     text = item.title,
                     fontSize = 15.sp,
-                    color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    color = titleColor,
                     textDecoration = if (done) TextDecoration.LineThrough else null,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -493,7 +583,23 @@ fun TodoCard(
                     }
                 }
             }
-            IconButton(onClick = { onDelete(item) }) {
+            IconButton(
+                onClick = {
+                    if (deleting) return@IconButton
+                    deleting = true
+                    scope.launch {
+                        // V2.3：删除待办 180ms 右滑淡出后再从数据源移除
+                        val duration = if (motion.reduced) 0 else motion.deleteMs
+                        val spec = tween<Float>(durationMillis = duration, easing = FastOutSlowInEasing)
+                        coroutineScope {
+                            launch { deleteOffset.animateTo(96f, spec) }
+                            launch { deleteAlpha.animateTo(0f, spec) }
+                        }
+                        onDelete(item)
+                    }
+                },
+                enabled = !deleting,
+            ) {
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = "删除",
@@ -528,11 +634,28 @@ private fun completionTimeLabel(completedAt: Long): String =
         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
 
 @Composable
-fun CountdownCard(item: CountdownItem) {
-    SoftCard(Modifier.fillMaxWidth()) {
+fun CountdownCard(
+    item: CountdownItem,
+    badgeAlpha: Float = 1f,
+    onClick: (Rect) -> Unit = {},
+) {
+    var badgeRect by remember(item.item.id) { mutableStateOf(Rect.Zero) }
+    SoftCard(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick(badgeRect) }
+            .testTag("countdown_card_${item.item.title}")
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(34.dp).background(Teal.copy(alpha = 0.12f), CircleShape),
+                Modifier
+                    .size(34.dp)
+                    .graphicsLayer { alpha = badgeAlpha }
+                    .background(Teal.copy(alpha = 0.12f), CircleShape)
+                    .onGloballyPositioned {
+                        badgeRect = it.boundsInRoot()
+                    }
+                    .testTag("countdown_badge_${item.item.title}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

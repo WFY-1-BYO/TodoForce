@@ -14,6 +14,6 @@ class TodoForceApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         ReminderNotifier.ensureChannels(this)
-        MissedRecallGate.scanOnAppStart(container)
+        MissedRecallGate.scanOnAppStart(container, this)
     }
 }

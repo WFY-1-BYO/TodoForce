@@ -107,6 +107,15 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "最近任务里下拉锁定卡片，避免被一键清理",
         ),
     ),
+    "power_save" to SettingGuide(
+        title = "省电 / 超级省电模式限制",
+        steps = listOf(
+            "当前处于省电模式，系统可能延迟或拦截后台提醒",
+            "点击「去设置」把 TodoForce 加入电池优化白名单",
+            "超级省电模式下建议临时退出，或保留闹钟类应用白名单",
+            "若仍无法提醒，重新打开 App 会补发错过的提醒",
+        ),
+    ),
 )
 
 /** 设置 / 可靠性页（T7/T8）：权限状态、vivo 白名单引导、5 分钟测试提醒。 */
@@ -130,6 +139,8 @@ fun SettingsScreen(
     onSyncNow: () -> Unit = {},
     onSyncManual: (String) -> Unit = {},
     onTestMcp: () -> Unit = {},
+    reduceMotion: Boolean = false,
+    onToggleReduceMotion: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var guideExpanded by remember { mutableStateOf(false) }
@@ -297,6 +308,13 @@ fun SettingsScreen(
             apiKey = aiApiKey,
             model = aiModel,
             onSave = onSaveAi,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        // V2.3：动效降级开关
+        MotionCard(
+            reduceMotion = reduceMotion,
+            onToggle = onToggleReduceMotion,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -587,6 +605,38 @@ private fun AiConfigCard(
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("ai_save"),
                 ) { Text("保存 AI 配置", fontSize = 12.sp, color = Teal) }
+            }
+        }
+    }
+}
+
+/** V2.3：应用内「减少动效」开关（降级为约 150ms 纯淡入）。 */
+@Composable
+private fun MotionCard(
+    reduceMotion: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("减少动效", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (reduceMotion) {
+                            "已开启：转场改为约 150ms 纯淡入，关闭 3D 翻转与手势跟手"
+                        } else {
+                            "省电模式 / 低内存 / 系统动画缩放为 0 时也会自动降级"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = reduceMotion,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("reduce_motion_switch"),
+                )
             }
         }
     }

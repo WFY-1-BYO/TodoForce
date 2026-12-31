@@ -5,7 +5,48 @@
 > minSdk 29（Android 10，覆盖 vivo S7） · targetSdk 34 · 包名 `com.todoforce.app`
 > 设备适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏） / vivo S7（强提醒端，后台保活重点）
 
-**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0`、`release/v2.1` + `v2.1.0`、`release/v2.2` + `v2.2.0` 全部冻结；V2.3 全部工作在 `release/v2.3`。
+**版本隔离**：`main` / tag `v1.0.0` = V1.0 基线；`release/v1.1` + `v1.1.0`、`release/v1.2` + `v1.2.0`、`release/v2.1` + `v2.1.0`、`release/v2.2` + `v2.2.0`、`release/v2.3` + `v2.3.0` 全部冻结；V2.4 全部工作在 `release/v2.4`。
+
+---
+
+## 0.5 V2.4 交互动效层 + V2.3 最终反馈补丁（2026-12-31）
+
+分支：`release/v2.4`（从 `release/v2.3` 拉出）；版本 `2.4` / versionCode `7`。
+
+### 一、动效规格与实现
+
+| ID | 内容 | 参数 | 实现与位置 |
+| --- | --- | --- | --- |
+| M1 | 底部 4 Tab 抽纸上推 | `spring(1.0, 560)` | `AppRoot.kt`：`sheetProgress` 单状态机；新页 `translationY = p*H` + 顶部 22dp 圆角 + 投影；scrim `0.12*(1-p)`；任意位置下拉跟手，`p>0.26` 或 `v>0.35/s` 关闭；中途改目标保留 value/velocity，内容 110ms `Crossfade`；已提交 Tab 同步 `tab`，连续切换不退化 |
+| M2 | 倒数日圆徽章翻转放大 | `spring(0.8, 320)` | `CountdownDetailScreen.kt` + `AppRoot.kt` 共享圆飞行层：34dp→96dp 连续缩放、`rotationY 180+180m`、坐标实时取起点 `MotionCircleNode` 与目标大圆 `Rect`；返回反向 spring |
+| M3 | 导入页右侧推入 | `spring(1.0, 650)` | `AppRoot.kt`：`pushProgress`；导入页 `translationX = q*W`、底页 `-0.083*W*(1-q)`、scrim `0.12*(1-q)`；左缘 26dp 热区右滑，`q>0.34` 或 `v>0.35/s` 关闭；「← 返回」反向退出 |
+| M4 | 三个控件微动效 | 150 / 180 / 180ms | `TodayScreen.kt`：勾选标题颜色 `animateColorAsState(150ms)` + 计数 `Crossfade`；删除 `Animatable` 右滑淡出 180ms 后再 `onDelete`；日历展开/收起 `AnimatedContent` 180ms 高度动画并同步按钮文案 |
+| M5 | 降级策略 | `spring(1.0, 4200)` ≈163ms | `MotionSpec.kt`：`MotionPolicy.shouldReduce` 四条件取或；降级下三段转场统一纯淡入、无 3D 翻转/位移/压暗/手势；设置页新增「减少动效」开关并持久化 |
+| M6 | 提醒可靠性补丁（Bug-1） | — | `MissedRecallGate.kt`：启动时 `scanMissed()` + `rescheduleAll()` 重建全部待触发闹钟；`AndroidAlarmGateway.kt`：精确闹钟不可用时 `setExactAndAllowWhileIdle` 兜底；`SettingsViewModel.kt`：新增「省电 / 超级省电模式」项，未加白名单且省电时明确提示 |
+| M7 | 沉浸模式可读性（Bug-2） | — | `FocusScreen.kt`：保持纯黑底，窗口最低亮度 `0.01 → 0.18`，倒计时字重 `Thin → Light`；省电诉求说明：屏幕仍需点亮以显示倒计时，耗电无法等同真正熄屏，但纯黑 + 低亮度已显著降低 OLED 耗电 |
+
+### 二、新增/改动文件
+
+- 新增：`ui/motion/MotionSpec.kt`、`ui/motion/SpringProgressState.kt`、`ui/motion/MotionGestures.kt`、`ui/today/CountdownDetailScreen.kt`
+- 新增测试：`ui/motion/MotionSpecTest.kt`、`ui/today/CountdownDetailScreenTest.kt`、`ui/AppRootMotionTest.kt`
+- 改动：`ui/AppRoot.kt`、`ui/today/TodayScreen.kt`、`ui/focus/FocusScreen.kt`、`ui/settings/SettingsScreen.kt`、`ui/settings/SettingsViewModel.kt`、`data/prefs/SettingsRepository.kt`、`alarm/MissedRecallGate.kt`、`alarm/AndroidAlarmGateway.kt`、`TodoForceApp.kt`、`app/build.gradle.kts`
+- 未改动：`AlarmScheduler` / `BootReceiver` / Room 数据库层 / 主题色与卡片样式 / 页面结构
+
+### 三、验收结果
+
+1. **时长与渲染**：Compose `FloatSpringSpec.getDurationNanos` 估算 sheet ≈348ms、push ≈330ms、flip ≈411ms（`MotionSpecTest` 断言均在 300–420ms）；渲染只使用 `graphicsLayer` 的 translation/scale/rotation/alpha，无 width/height/offset 布局动画（日历展开为规格明确要求）。真机实测时长无法验证（无真机/模拟器）。
+2. **Tab 互切**：代码路径统一走 `selectTab` 上推；中途改目标只更新 target 与初速度，`Crossfade` 110ms；`AppRootMotionTest` 验证壳层 4 Tab 正常渲染。真机连点不叠层/不黑屏无法验证。
+3. **手势**：`verticalDragProgress` / `edgeSwipeBack` 使用 `VelocityTracker`，松手速度作为初速度传入 `dragEnd`，阈值 0.26/0.34/0.35；`MotionSpecTest` 覆盖阈值判定。真机跟手与快甩手感无法验证。
+4. **翻转无跳变/可逆**：起终点坐标由 `boundsInRoot()` 与布局回调实时获取，飞行层只动 transform/alpha；`CountdownDetailScreenTest` + `TodayScreenTest.countdownBadgeClickReportsRectForFlipTransition` 覆盖。真机连续放大效果无法验证。
+5. **降级**：`MotionPolicy.shouldReduce` 四条件取或，`MotionSpecTest` 覆盖四种输入；降级参数 120–200ms 断言通过。设置页开关由 `SettingsScreenTest.reduceMotionSwitchInvokesToggle` 覆盖。
+6. **UI 一致性**：未改 `Color.kt`、SoftCard、WeekStrip、底部 4 Tab、导入页、倒计时页结构；`TodayScreenTest` / `SettingsScreenTest` 回归通过。逐屏截图对比无法提供（无真机/模拟器）。
+7. **测试**：全量 **173 项通过**（0 失败）；新增转场/降级/详情页/开关测试。强提醒到点响铃需真机验证，本轮未改 `AlarmScheduler` / `BootReceiver` / `ReminderService` 响铃链路。
+
+### 四、限制说明
+
+- 环境无 adb / 模拟器 / 真机，无法提供截图、GIF、真机时长与到点响铃实测；以上均为单测、Compose 弹簧估算与代码检查结果。
+- Robolectric 依赖已缓存至 `/workspace/.toolchain/robolectric-deps`（`.toolchain/` 已被 `.gitignore` 忽略），通过 `ROBOLECTRIC_DEPS_DIR` 指定可避免重复下载导致的超时。
+- 沉浸模式耗电：纯黑 + 低亮度可降低 OLED 耗电，但屏幕保持点亮显示倒计时，无法达到真正熄屏的功耗；若要接近熄屏需改为息屏计时（仅震动/声音提示），本轮未做。
 
 ---
 

@@ -4,7 +4,7 @@
 
 - minSdk 29（Android 10，覆盖 vivo S7）· targetSdk 34 · 包名 `com.todoforce.app`
 - 适配：Lenovo Y900 13 平板（≥840dp 左窄导航 + 左右分栏）/ vivo S7（强提醒端）
-- 版本：**v2.3**（versionName `2.3` / versionCode `6`）
+- 版本：**v2.4**（versionName `2.4` / versionCode `7`）
 
 ## 版本隔离
 
@@ -15,7 +15,19 @@
 | `release/v1.2` + tag `v1.2.0` | V1.1 二次真机反馈修复（G1–G5），冻结 |
 | `release/v2.1` + tag `v2.1.0` | V2.1：V1 遗留修复（H1–H3）+ OCR / 互传 / MCP / 小组件 / 自然语言，冻结 |
 | `release/v2.2` + tag `v2.2.0` | V2.2：V2.1 真机反馈修复（J1–J8），冻结 |
-| `release/v2.3` + tag `v2.3.0` | V2.3：V2.2 真机反馈修复（K1–K8） |
+| `release/v2.3` + tag `v2.3.0` | V2.3：V2.2 真机反馈修复（K1–K8），冻结 |
+| `release/v2.4` + tag `v2.4.0` | V2.4：交互动效层（三段转场 + 三个微动效 + 降级）+ 到点提醒可靠性 / 沉浸模式可读性补丁 |
+
+## V2.4 内容（交互动效层 + 提醒可靠性补丁）
+
+- **M1 底部 4 Tab 抽纸上推**：`spring(1.0, 560)`，新页 `translationY = p * H`、顶部 22dp 圆角 + 投影、旧页压暗 12% 且不位移；任意位置下拉跟手，`p > 0.26` 或速度 `> 0.35/s` 关闭，否则弹回；动画中途改目标保留进度与初速度，内容 110ms 交叉淡化。
+- **M2 倒数日徽章翻转放大**：`spring(0.8, 320)`，共享圆飞行层从 34dp 徽章移动到 96dp 大圆并 `rotationY 180°→360°`；起点抽象为 `MotionCircleNode`，后续可替换为个人中心头像；返回反向收回。
+- **M3 导入页右侧推入**：`spring(1.0, 650)`，导入页 `translationX = q * W`、底页左移 8.3% 屏宽、压暗 12%；左缘 26dp 热区右滑返回（`q > 0.34` 或速度 `> 0.35/s` 关闭）。
+- **M4 控件微动效**：勾选完成 150ms（标题置灰 + 计数切换）、删除待办 180ms 右滑淡出后移除、日历展开/收起 180ms 高度动画并同步按钮文案。
+- **M5 降级策略**：省电模式 / `isLowRamDevice` / 系统动画缩放为 0 / 应用内「减少动效」任一命中 → 约 150ms 纯淡入（`spring(1.0, 4200)`），取消 3D 翻转、旧页位移与压暗、手势跟手，改为点击返回；设置页新增「减少动效」开关。
+- **M6 提醒可靠性补丁（Bug-1）**：App 启动时先从 Room 重建全部待触发提醒（防超级省电/清后台清掉闹钟）并补发错过提醒；精确闹钟权限被收回时 `setExactAndAllowWhileIdle` 兜底；设置页新增「省电 / 超级省电模式」状态项，未加入白名单且处于省电模式时明确提示可能漏响。
+- **M7 沉浸模式可读性（Bug-2）**：保持纯黑底与最低亮度（`0.18`）省电，倒计时数字改为 `Light` 字重提升可见度；耗电无法达到真正熄屏水平（屏幕仍点亮以显示倒计时），已在文档说明。
+- **性能约束**：转场只动 `graphicsLayer` 的 translation/scale/rotation/alpha，进度读取延迟到 draw 阶段，不进入 Alarm/PendingIntent/Room 路径。
 
 ## V2.3 修复内容（来自 V2.2 真机测试反馈）
 
@@ -93,12 +105,12 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 export ROBOLECTRIC_DEPS_DIR=/path/to/robolectric-deps   # 离线环境可省略
 
-./gradlew testDebugUnitTest      # 163 项单测 / Compose UI 测试
+./gradlew testDebugUnitTest      # 173 项单测 / Compose UI 测试
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # 未签名 release APK（用 apksigner 签）
 ```
 
-签名产物命名：`TodoForce-v2.3-release.apk`。
+签名产物命名：`TodoForce-v2.4-release.apk`。
 
 ## 目录速览
 

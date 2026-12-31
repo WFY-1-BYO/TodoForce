@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.geometry.Rect
 import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.TodoCategory
 import com.todoforce.app.data.model.TodoItem
@@ -14,6 +16,8 @@ import com.todoforce.app.ui.today.CountdownItem
 import com.todoforce.app.ui.today.TodayScreen
 import com.todoforce.app.ui.today.TodayUiState
 import java.time.LocalDate
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +72,32 @@ class TodayScreenTest {
         rule.onNodeWithText("今日待办").assertExists()
         rule.onNodeWithText("倒数日").assertExists()
         rule.onNodeWithTag("todo_card_交物理作业").assertExists()
+    }
+
+    @Test
+    fun countdownBadgeClickReportsRectForFlipTransition() {
+        var clicked: Pair<CountdownItem, Rect>? = null
+        rule.setContent {
+            TodoForceTheme {
+                TodayScreen(
+                    state = state(),
+                    isPad = false,
+                    calendarExpanded = false,
+                    today = day,
+                    onToggleCalendar = {},
+                    onSelectDate = {},
+                    onToggleTodo = {},
+                    onDeleteTodo = {},
+                    onNewTodo = {},
+                    onImport = {},
+                    onOpenCountdown = { item, rect -> clicked = item to rect },
+                )
+            }
+        }
+        rule.onNodeWithTag("countdown_card_期末考试").performClick()
+        val result = clicked
+        assertNotNull(result)
+        assertTrue((result?.second?.width ?: 0f) > 0f)
     }
 
     @Test

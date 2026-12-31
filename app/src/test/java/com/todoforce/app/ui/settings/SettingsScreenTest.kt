@@ -82,4 +82,25 @@ class SettingsScreenTest {
         rule.onNodeWithText("步骤 2/4").assertIsDisplayed()
         rule.onNodeWithTag("mcp_wizard_endpoint").assertIsDisplayed()
     }
+
+    @Test
+    fun reduceMotionSwitchInvokesToggle() {
+        val toggled = mutableListOf<Boolean>()
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = state,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = {},
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                    reduceMotion = false,
+                    onToggleReduceMotion = { toggled += it },
+                )
+            }
+        }
+        rule.onNodeWithTag("reduce_motion_switch").performScrollTo().performClick()
+        assertEquals(listOf(true), toggled)
+    }
 }

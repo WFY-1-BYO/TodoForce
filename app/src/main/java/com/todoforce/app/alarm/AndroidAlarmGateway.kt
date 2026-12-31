@@ -34,10 +34,19 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
             if (canScheduleExact()) {
                 alarmManager.setAlarmClock(clockInfo, fireIntent)
             } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                // V2.3：精确闹钟权限被收回时，先用 setExactAndAllowWhileIdle 兜底，仍失败才退化
+                try {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                } catch (e: SecurityException) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+                }
             }
         } catch (e: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+            } catch (e2: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAt, fireIntent)
+            }
         }
     }
 
