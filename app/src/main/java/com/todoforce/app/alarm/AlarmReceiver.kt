@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** 闹钟到点广播：记录 FIRED 并拉起前台响铃服务。 */
+/** 闹钟到点广播：先拉起响铃，再异步记录 FIRED。 */
 class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -19,6 +19,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val todoId = intent.getStringExtra(EXTRA_TODO_ID).orEmpty()
         val alarmId = intent.getStringExtra(EXTRA_ALARM_ID).orEmpty()
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "待办提醒" }
+        val timeText = intent.getStringExtra(EXTRA_TIME_TEXT).orEmpty()
         val triggerAt = intent.getLongExtra(EXTRA_TRIGGER_AT, 0L)
         // V2.5：到达埋点——onReceive 第一行记录到达时刻，异步写 DataStore，不阻塞响铃
         AlarmTraceStore.get(context).recordArrivedAsync(
@@ -29,35 +30,31 @@ class AlarmReceiver : BroadcastReceiver() {
         )
         val pending = goAsync()
         val app = context.applicationContext as TodoForceApp
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                if (alarmId.isNotBlank()) {
-                    app.container.coordinator.onFired(alarmId)
-                }
-                val todo = app.container.todoRepository.getById(todoId)
-                val timeText = todo?.time.orEmpty()
-                val finalTitle = todo?.title ?: title
-                // H1：广播里直接拉起全屏页（首发），服务随后接手重试与兜底，
-                // 这样即使服务启动稍慢，用户也能第一时间看到关铃界面。
-                ReminderLauncher.launch(
-                    context.applicationContext,
-                    todoId,
-                    finalTitle,
-                    timeText.ifBlank { "现在" },
-                )
+        val appContext = context.applicationContext
+        // V2.5 F1：先响铃（用 Intent 自带 title/timeText，不读库），再异步写库
+        AlarmFireHandler(
+            ring = { id, finalTitle, rawTimeText, plannedAt ->
                 ReminderService.start(
-                    context = context,
-                    todoId = todoId,
+                    context = appContext,
+                    todoId = id,
                     title = finalTitle,
-                    timeText = timeText,
-                    triggerAt = triggerAt.takeIf { it > 0L },
+                    timeText = rawTimeText,
+                    triggerAt = plannedAt,
                 )
-            } catch (e: Exception) {
-                Log.e("AlarmReceiver", "handle fire failed", e)
-            } finally {
-                pending.finish()
-            }
-        }
+            },
+            showFullScreen = { id, finalTitle, displayTime ->
+                ReminderLauncher.launch(appContext, id, finalTitle, displayTime)
+            },
+            persist = { id -> app.container.coordinator.onFired(id) },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            onFinished = { pending.finish() },
+        ).dispatch(
+            todoId = todoId,
+            alarmId = alarmId,
+            title = title,
+            timeText = timeText,
+            triggerAt = triggerAt.takeIf { it > 0L },
+        )
     }
 
     companion object {
@@ -68,6 +65,8 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_KIND = "extra_kind"
         /** V2.5：计划触发时刻（毫秒），用于到达/响铃埋点匹配与偏差计算。 */
         const val EXTRA_TRIGGER_AT = "extra_trigger_at"
+        /** V2.5 F1：待办时间文案，随触发 Intent 传入，避免响铃前先读库。 */
+        const val EXTRA_TIME_TEXT = "extra_time_text"
     }
 }
 

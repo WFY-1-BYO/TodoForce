@@ -23,6 +23,10 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
     }
 
     override fun set(alarm: ReminderAlarm, title: String, source: String) {
+        set(alarm, title, source, "")
+    }
+
+    override fun set(alarm: ReminderAlarm, title: String, source: String, timeText: String) {
         val showIntent = PendingIntent.getActivity(
             context,
             showRequestCode(alarm),
@@ -33,7 +37,7 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
             pendingFlags(),
         )
         val clockInfo = AlarmManager.AlarmClockInfo(alarm.triggerAt, showIntent)
-        val fireIntent = firePendingIntent(alarm, title)
+        val fireIntent = firePendingIntent(alarm, title, timeText)
         val api = try {
             if (canScheduleExact()) {
                 alarmManager.setAlarmClock(clockInfo, fireIntent)
@@ -69,13 +73,13 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
     }
 
     override fun cancel(alarm: ReminderAlarm) {
-        alarmManager.cancel(firePendingIntent(alarm, ""))
+        alarmManager.cancel(firePendingIntent(alarm, "", ""))
     }
 
     fun canScheduleExact(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) alarmManager.canScheduleExactAlarms() else true
 
-    private fun firePendingIntent(alarm: ReminderAlarm, title: String): PendingIntent {
+    private fun firePendingIntent(alarm: ReminderAlarm, title: String, timeText: String): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_FIRE
             putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarm.id)
@@ -84,6 +88,8 @@ class AndroidAlarmGateway(private val context: Context) : AlarmGateway {
             putExtra(AlarmReceiver.EXTRA_KIND, alarm.kind.name)
             // V2.5：携带计划触发时刻，用于到达埋点与偏差计算
             putExtra(AlarmReceiver.EXTRA_TRIGGER_AT, alarm.triggerAt)
+            // V2.5 F1：携带待办时间文案，到点响铃无需先读库
+            putExtra(AlarmReceiver.EXTRA_TIME_TEXT, timeText)
         }
         return PendingIntent.getBroadcast(context, fireRequestCode(alarm), intent, pendingFlags())
     }

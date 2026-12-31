@@ -12,4 +12,10 @@ interface AlarmGateway {
      * 默认实现忽略来源并转调两参版本，兼容 FakeAlarmGateway 等旧实现。
      */
     fun set(alarm: ReminderAlarm, title: String, source: String) = set(alarm, title)
+
+    /**
+     * V2.5 F1：带待办时间文案的 set。
+     * 时间文案随触发 Intent 一起下发，响铃时无需先读库；默认实现兼容旧实现。
+     */
+    fun set(alarm: ReminderAlarm, title: String, source: String, timeText: String) = set(alarm, title, source)
 }

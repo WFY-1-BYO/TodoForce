@@ -50,7 +50,7 @@ class ReminderCoordinator(
         }
         created.forEach { alarm ->
             alarmDao.upsert(alarm)
-            gateway.set(alarm, item.title, source)
+            gateway.set(alarm, item.title, source, item.time.orEmpty())
         }
         return created
     }
@@ -143,7 +143,7 @@ class ReminderCoordinator(
             state = AlarmState.SCHEDULED,
         )
         alarmDao.upsert(alarm)
-        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE)
+        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE, todo.time.orEmpty())
         return snoozed
     }
 
@@ -156,7 +156,7 @@ class ReminderCoordinator(
             state = AlarmState.SCHEDULED,
         )
         alarmDao.upsert(alarm)
-        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE)
+        gateway.set(alarm, todo.title, AlarmTraceStore.SOURCE_SCHEDULE, todo.time.orEmpty())
     }
 
     /** 重复任务完成后生成下一周期实例（P3 能力，MVP 已可用；H3 起支持自定义重复）。 */
@@ -199,7 +199,7 @@ class ReminderCoordinator(
                     state = AlarmState.SCHEDULED,
                 )
                 alarmDao.upsert(alarm)
-                gateway.set(alarm, item.title, source)
+                gateway.set(alarm, item.title, source, item.time.orEmpty())
                 count++
             }
         }
