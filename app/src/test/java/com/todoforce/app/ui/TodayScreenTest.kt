@@ -16,6 +16,7 @@ import com.todoforce.app.ui.today.CountdownItem
 import com.todoforce.app.ui.today.TodayScreen
 import com.todoforce.app.ui.today.TodayUiState
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -98,6 +99,32 @@ class TodayScreenTest {
         val result = clicked
         assertNotNull(result)
         assertTrue((result?.second?.width ?: 0f) > 0f)
+    }
+
+    @Test
+    fun topPillButtonsTriggerNewAndImport() {
+        var newClicks = 0
+        var importClicks = 0
+        rule.setContent {
+            TodoForceTheme {
+                TodayScreen(
+                    state = state(),
+                    isPad = false,
+                    calendarExpanded = false,
+                    today = day,
+                    onToggleCalendar = {},
+                    onSelectDate = {},
+                    onToggleTodo = {},
+                    onDeleteTodo = {},
+                    onNewTodo = { newClicks++ },
+                    onImport = { importClicks++ },
+                )
+            }
+        }
+        rule.onNodeWithTag("pill_new").assertExists().performClick()
+        rule.onNodeWithTag("pill_import").assertExists().performClick()
+        assertEquals(1, newClicks)
+        assertEquals(1, importClicks)
     }
 
     @Test

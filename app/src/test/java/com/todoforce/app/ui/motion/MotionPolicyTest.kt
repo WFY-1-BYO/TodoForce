@@ -26,10 +26,11 @@ class MotionPolicyTest {
             setOf(MotionReason.APP_TOGGLE),
             MotionPolicy.decide(true, false, false, 1f).reasons,
         )
-        assertEquals(
-            setOf(MotionReason.POWER_SAVE),
-            MotionPolicy.decide(false, true, false, 1f).reasons,
-        )
+        // V2.6：省电 / 超级省电模式不再降级，也不再产生降级原因
+        val powerSaveDecision = MotionPolicy.decide(false, true, false, 1f)
+        assertFalse(powerSaveDecision.reduced)
+        assertTrue(powerSaveDecision.reasons.isEmpty())
+        assertEquals("标准", powerSaveDecision.summary())
         assertEquals(
             setOf(MotionReason.LOW_RAM),
             MotionPolicy.decide(false, false, true, 1f).reasons,
@@ -45,10 +46,10 @@ class MotionPolicyTest {
         val decision = MotionPolicy.decide(appReduced = true, powerSave = true, lowRam = false, animatorScale = 0f)
         assertTrue(decision.reduced)
         assertEquals(
-            setOf(MotionReason.APP_TOGGLE, MotionReason.POWER_SAVE, MotionReason.ANIMATOR_SCALE_ZERO),
+            setOf(MotionReason.APP_TOGGLE, MotionReason.ANIMATOR_SCALE_ZERO),
             decision.reasons,
         )
-        assertEquals("降级（原因：应用内「减少动效」开关、省电模式、系统动画缩放为 0）", decision.summary())
+        assertEquals("降级（原因：应用内「减少动效」开关、系统动画缩放为 0）", decision.summary())
     }
 
     @Test

@@ -219,7 +219,7 @@ class SettingsViewModel(
                 description = if (backendHighPowerConfirmed) {
                     "已按引导在系统页允许后台高耗电（系统无 API 可校验）"
                 } else {
-                    "vivo 需在 i管家 → 应用管理 → TodoForce → 电池 中允许后台高耗电（系统无 API）"
+                    "尚未确认：vivo 需在 i管家 → 应用管理 → TodoForce → 电池 中允许后台高耗电，允许后回到本页点「我已允许」（系统无 API）"
                 },
                 granted = backendHighPowerConfirmed,
                 actionLabel = if (backendHighPowerConfirmed) "再次设置" else "查看引导",

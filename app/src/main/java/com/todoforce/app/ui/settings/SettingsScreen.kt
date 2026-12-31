@@ -114,7 +114,7 @@ private val SETTINGS_GUIDES: Map<String, SettingGuide> = mapOf(
             "点击「去设置」进入应用详情页（vivo/iQOO 可再从 i管家进入）",
             "打开 i管家 → 应用管理 → TodoForce → 电池 / 后台高耗电 → 允许",
             "这是独立于「电池优化白名单」的另一套开关，系统没有 API 可查询",
-            "允许后回到本页即记为已确认，可减少后台被冻结导致的提醒延迟",
+            "允许后回到本页，点开本项并点「我已允许」才会记为已开启（离开系统页不会自动判定）",
         ),
     ),
     "power_save" to SettingGuide(
@@ -151,6 +151,7 @@ fun SettingsScreen(
     onTestMcp: () -> Unit = {},
     reduceMotion: Boolean = false,
     onToggleReduceMotion: (Boolean) -> Unit = {},
+    onConfirmHighPower: () -> Unit = {},
     motionDecision: com.todoforce.app.ui.motion.MotionDecision = com.todoforce.app.ui.motion.MotionDecision(),
     modifier: Modifier = Modifier,
 ) {
@@ -374,13 +375,24 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        guideKey = null
-                        onOpenSetting(key)
-                    },
-                    modifier = Modifier.testTag("guide_confirm"),
-                ) { Text("去系统设置", color = Teal) }
+                Row {
+                    if (key == "high_power") {
+                        TextButton(
+                            onClick = {
+                                guideKey = null
+                                onConfirmHighPower()
+                            },
+                            modifier = Modifier.testTag("guide_confirm_high_power"),
+                        ) { Text("我已允许", color = Teal) }
+                    }
+                    TextButton(
+                        onClick = {
+                            guideKey = null
+                            onOpenSetting(key)
+                        },
+                        modifier = Modifier.testTag("guide_confirm"),
+                    ) { Text("去系统设置", color = Teal) }
+                }
             },
             dismissButton = { TextButton(onClick = { guideKey = null }) { Text("取消") } },
         )
@@ -702,7 +714,7 @@ private fun MotionCard(
                         if (reduceMotion) {
                             "已开启：转场改为约 150ms 纯淡入，关闭 3D 翻转与手势跟手"
                         } else {
-                            "省电模式 / 低内存 / 系统动画缩放为 0 时也会自动降级"
+                            "低内存 / 系统动画缩放为 0 时自动降级；省电 / 超级省电模式保留完整动效"
                         },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1227,6 +1239,7 @@ private fun ReliabilityRow(item: ReliabilityItem, onOpenSetting: (String) -> Uni
             Spacer(Modifier.width(8.dp))
             Row(
                 Modifier
+                    .testTag("reliability_action_${item.key}")
                     .background(
                         if (item.granted) Teal.copy(alpha = 0.1f) else Color(0xFFF3E7E4),
                         RoundedCornerShape(10.dp),

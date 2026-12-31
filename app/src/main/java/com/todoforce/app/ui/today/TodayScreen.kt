@@ -14,6 +14,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +71,8 @@ import com.todoforce.app.ui.components.MonthCalendar
 import com.todoforce.app.ui.components.SoftCard
 import com.todoforce.app.ui.components.WeekStrip
 import com.todoforce.app.ui.motion.LocalMotionSpec
+import com.todoforce.app.ui.motion.SnappyTokens
+import com.todoforce.app.ui.motion.rememberPressProgress
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import com.todoforce.app.util.DateFormats
@@ -248,9 +254,9 @@ private fun TodayTopBar(
             Text(if (expanded) "收起日历" else "展开日历", color = Teal, fontSize = 13.sp)
         }
         Spacer(Modifier.width(4.dp))
-        PillAction(text = "新建", icon = true, onClick = onNewTodo)
+        PillAction(text = "新建", icon = PillIcon.ADD, onClick = onNewTodo, tag = "pill_new")
         Spacer(Modifier.width(8.dp))
-        PillAction(text = "导入", icon = false, onClick = onImport)
+        PillAction(text = "导入", icon = PillIcon.DOWN, onClick = onImport, tag = "pill_import")
     }
 }
 
@@ -279,20 +285,60 @@ private fun QuickAddBar(onClick: () -> Unit) {
     }
 }
 
+private enum class PillIcon { ADD, DOWN }
+
+/**
+ * V2.6：顶部「新建 / 导入」按钮按压反馈（iOS Snappy）：
+ * - 按下 80ms 线性压到 scale 0.93，同时图标 rotate 0→90°、scale 1→1.14、按钮亮度压到 0.92；
+ * - 松手 220ms 弹簧回弹（同一条 press 进度驱动缩放与旋转，共用同一弹簧、同一时长）；
+ * - 可打断，从当前进度续接；reduced 模式不做缩放/旋转，仅保留按钮正常外观。
+ */
 @Composable
-private fun PillAction(text: String, icon: Boolean, onClick: () -> Unit) {
-    Row(
+private fun PillAction(text: String, icon: PillIcon?, onClick: () -> Unit, tag: String) {
+    val motion = LocalMotionSpec.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val progress = rememberPressProgress(pressed = pressed, reduced = motion.reduced)
+    val scale = SnappyTokens.pressButtonScale(progress, motion.reduced)
+    val dim = SnappyTokens.pressDimAlpha(progress, motion.reduced)
+    val shape = RoundedCornerShape(14.dp)
+    Box(
         Modifier
-            .background(Teal, RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(Teal)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .testTag(tag),
     ) {
-        if (icon) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(2.dp))
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                val vector = if (icon == PillIcon.ADD) Icons.Default.Add else Icons.Default.KeyboardArrowDown
+                Icon(
+                    imageVector = vector,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer {
+                            rotationZ = SnappyTokens.pressIconRotation(progress, motion.reduced)
+                            val iconScale = SnappyTokens.pressIconScale(progress, motion.reduced)
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        },
+                )
+                Spacer(Modifier.width(2.dp))
+            }
+            Text(text, color = Color.White, fontSize = 13.sp)
         }
-        Text(text, color = Color.White, fontSize = 13.sp)
+        if (dim > 0f) {
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dim)))
+        }
     }
 }
 

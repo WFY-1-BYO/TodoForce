@@ -65,6 +65,43 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun highPowerRequiresExplicitAllowConfirmation() {
+        var confirmed = 0
+        var opened = 0
+        val highPowerState = SettingsUiState(
+            items = listOf(
+                ReliabilityItem(
+                    key = "high_power",
+                    title = "后台高耗电（vivo）",
+                    description = "尚未确认",
+                    granted = false,
+                    actionLabel = "查看引导",
+                ),
+            ),
+            total = 1,
+            readyCount = 0,
+        )
+        rule.setContent {
+            TodoForceTheme {
+                SettingsScreen(
+                    state = highPowerState,
+                    isPad = false,
+                    onRefresh = {},
+                    onOpenSetting = { opened++ },
+                    onTestReminder = {},
+                    onTestFullScreen = {},
+                    onConfirmHighPower = { confirmed++ },
+                )
+            }
+        }
+        rule.onNodeWithTag("reliability_action_high_power").performClick()
+        rule.onNodeWithText("允许后台高耗电（vivo）").assertIsDisplayed()
+        rule.onNodeWithTag("guide_confirm_high_power").assertIsDisplayed().performClick()
+        assertEquals(1, confirmed)
+        assertEquals(0, opened)
+    }
+
+    @Test
     fun mcpWizardGuidesStepByStep() {
         rule.setContent {
             TodoForceTheme {

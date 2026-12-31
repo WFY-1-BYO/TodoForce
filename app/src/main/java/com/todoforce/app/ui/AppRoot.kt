@@ -150,7 +150,6 @@ fun AppRoot() {
     var editingTodo by remember { mutableStateOf<com.todoforce.app.data.model.TodoItem?>(null) }
     var showImport by remember { mutableStateOf(false) }
     // G5：去厂商自启动页后，返回时标记为已确认
-    var awaitingHighPowerReturn by rememberSaveable { mutableStateOf(false) }
     var awaitingAutostartReturn by rememberSaveable { mutableStateOf(false) }
     // H2：返回/侧滑手势拦截 —— 第一次只提示，第二次才真正退出
     var showExitHint by remember { mutableStateOf(false) }
@@ -467,10 +466,8 @@ fun AppRoot() {
                                         awaitingAutostartReturn = false
                                         settingsVm.confirmAutostart()
                                     }
-                                    if (awaitingHighPowerReturn) {
-                                        awaitingHighPowerReturn = false
-                                        settingsVm.confirmBackendHighPower()
-                                    }
+                                    // V2.6：后台高耗电系统无 API，离开系统页返回不自动判定已开启；
+                                    // 必须由用户在设置页点「我已允许」显式确认。
                                     settingsVm.refresh()
                                 }
                             }
@@ -498,7 +495,6 @@ fun AppRoot() {
                                 }
                                 if (opened) {
                                     if (key == "autostart") awaitingAutostartReturn = true
-                                    if (key == "high_power") awaitingHighPowerReturn = true
                                 } else {
                                     Toast.makeText(context, "未找到对应系统页面，请在系统设置中手动开启", Toast.LENGTH_LONG).show()
                                 }
@@ -547,6 +543,7 @@ fun AppRoot() {
                             onToggleReduceMotion = { enabled ->
                                 scope.launch { container.settingsRepository.setReduceMotion(enabled) }
                             },
+                            onConfirmHighPower = { settingsVm.confirmBackendHighPower() },
                             modifier = mod,
                         )
                     }
@@ -569,23 +566,12 @@ fun AppRoot() {
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets(0),
                     bottomBar = {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                            Tab.entries.forEach { entry ->
-                                NavigationBarItem(
-                                    selected = pageTab == entry,
-                                    onClick = { selectTab(entry) },
-                                    icon = { Icon(entry.icon, contentDescription = entry.label, modifier = Modifier.size(20.dp)) },
-                                    label = { Text(entry.label, fontSize = 10.sp) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Teal,
-                                        selectedTextColor = Teal,
-                                        indicatorColor = Teal.copy(alpha = 0.12f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                )
-                            }
-                        }
+                        // V2.6：自绘 Dock，iOS Snappy 胶囊位移 + 图标 scale 弹簧
+                        DockBar(
+                            current = pageTab,
+                            onSelect = { selectTab(it) },
+                            reduced = motion.reduced,
+                        )
                     },
                 ) { padding ->
                     Box(Modifier.fillMaxSize().padding(padding).statusBarsPadding()) { content(Modifier) }

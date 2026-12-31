@@ -1,17 +1,22 @@
 package com.todoforce.app.ui.newtodo
 
 import android.app.DatePickerDialog
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,14 +32,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.todoforce.app.data.model.Priority
 import com.todoforce.app.data.model.RepeatRule
 import com.todoforce.app.data.model.RepeatRuleCodec
@@ -51,9 +60,14 @@ import com.todoforce.app.data.model.TodoItem
 import com.todoforce.app.domain.alarm.ReminderPlanner
 import com.todoforce.app.domain.time.TimeInputModel
 import com.todoforce.app.ui.components.ChipPill
+import com.todoforce.app.ui.motion.LocalMotionSpec
+import com.todoforce.app.ui.motion.SnappyTokens
 import com.todoforce.app.ui.theme.Coral
 import com.todoforce.app.ui.theme.Teal
 import java.time.LocalDate
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 新建事件模态（方案B）：
@@ -123,196 +137,263 @@ fun NewTodoDialog(
         TodoCategory.ANNIVERSARY to "纪念日",
     )
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().testTag("new_todo_dialog"),
-        ) {
-            // G3：内容可滚动，小屏弹窗里编辑内容/备注不被键盘遮住
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text("取消", fontSize = 13.sp) }
-                    Spacer(Modifier.weight(1f))
-                    Text(if (editing) "编辑事件" else "新建事件", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
-                        if (title.isNotBlank()) onCreate(buildItem())
-                    }) { Text(if (editing) "保存" else "完成", fontSize = 13.sp, color = Teal) }
-                }
-                Spacer(Modifier.height(6.dp))
+    val motion = LocalMotionSpec.current
+    val scope = rememberCoroutineScope()
+    val enter = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.forEach { (value, label) ->
-                        ChipPill(label, category == value, { category = value })
+    fun closeThen(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            // reduced-motion：1ms 仅保留 opacity；正常路径 280ms 更硬弹簧退出
+            enter.animateTo(
+                targetValue = 0f,
+                animationSpec = if (motion.reduced) SnappyTokens.reducedSpec else SnappyTokens.sheetOutSpring,
+            )
+            after()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        enter.animateTo(
+            targetValue = 1f,
+            animationSpec = if (motion.reduced) SnappyTokens.reducedSpec else SnappyTokens.sheetInSpring,
+        )
+    }
+
+    // V2.6：规划面板从底部弹出（translateY 100% → 0，500ms ζ0.85；退出 280ms ζ0.90）
+    Dialog(
+        onDismissRequest = { closeThen(onDismiss) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // 遮罩 opacity 0 → 0.34，共用进入曲线并 clamp 到 0..1；点遮罩关闭
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f * SnappyTokens.clamp01(enter.value)))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { closeThen(onDismiss) }
+            )
+            Surface(
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        if (motion.reduced) {
+                            alpha = SnappyTokens.clamp01(enter.value)
+                        } else {
+                            translationY = (1f - enter.value) * size.height
+                        }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("内容") },
-                    placeholder = { Text("要做什么？") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("new_todo_title"),
-                )
-                Spacer(Modifier.height(10.dp))
-
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
+                    .testTag("new_todo_dialog"),
+            ) {
+                // G3：内容可滚动，小屏弹窗里编辑内容/备注不被键盘遮住
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(18.dp)
                 ) {
-                    DateTimeChip(
-                        text = date ?: "选择日期",
-                        onClick = {
-                            val base = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    date = LocalDate.of(year, month + 1, day).toString()
-                                },
-                                base.year,
-                                base.monthValue - 1,
-                                base.dayOfMonth,
-                            ).show()
-                        },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    DateTimeChip(
-                        text = time ?: "设置时间",
-                        onClick = { showTimeDialog = true },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    DateTimeChip(text = "清除时间", onClick = { time = null })
-                    Spacer(Modifier.width(8.dp))
-                    DateTimeChip(text = "清除日期", onClick = { date = null })
-                }
-                Spacer(Modifier.height(6.dp))
-                // G1：提醒预览，明确回显「哪天几点」会响铃
-                Text(
-                    text = TimeInputModel.preview(date, time, offset),
-                    fontSize = 11.sp,
-                    color = if (time == null || date == null) MaterialTheme.colorScheme.onSurfaceVariant else Teal,
-                    modifier = Modifier.testTag("new_todo_time_preview"),
-                )
-                Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { closeThen(onDismiss) }) { Text("取消", fontSize = 13.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Text(if (editing) "编辑事件" else "新建事件", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            if (title.isNotBlank()) closeThen { onCreate(buildItem()) }
+                        }) { Text(if (editing) "保存" else "完成", fontSize = 13.sp, color = Teal) }
+                    }
+                    Spacer(Modifier.height(6.dp))
 
-                Text("提醒方式", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChipPill("任务发生时", offset == 0, { offset = 0 }, Modifier.testTag("offset_chip_0"))
-                    // H3：只展示用户自己添加的常用提前量，不再预设 5/15/30/60
-                    customOffsets.forEach { minutes ->
-                        ChipPill(
-                            text = "提前 $minutes 分钟",
-                            selected = offset == minutes,
-                            onClick = { offset = minutes },
-                            modifier = Modifier.testTag("offset_chip_$minutes"),
+                    // 4 行内容 + 保存按钮依次错峰 60ms 上浮 12px 并淡入（总延迟 180ms < 面板 500ms 落定）
+                    StaggeredBlock(index = 0, reduced = motion.reduced) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            categories.forEach { (value, label) ->
+                                ChipPill(label, category == value, { category = value })
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("内容") },
+                            placeholder = { Text("要做什么？") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("new_todo_title"),
                         )
+                        Spacer(Modifier.height(10.dp))
                     }
-                    // 编辑一条历史待办时，它自己的提前量可能不在常用列表里，单独补一个
-                    if (offset > 0 && offset !in customOffsets) {
-                        ChipPill("提前 $offset 分钟", true, { })
-                    }
-                    ChipPill("+ 添加", false, { showOffsetDialog = true }, Modifier.testTag("offset_add"))
-                }
-                if (customOffsets.isEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "还没有常用提前量。需要提前提醒时点「+ 添加」输入分钟数，之后会一直留在这里。",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
 
-                Text(
-                    text = buildString {
-                        append("重复 · ")
-                        append(ReminderPlanner.describeRepeat(repeat, if (repeat == RepeatType.CUSTOM) customRule() else initialRule))
-                    },
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        RepeatType.NONE to "不重复",
-                        RepeatType.DAILY to "每天",
-                        RepeatType.WEEKLY to "每周",
-                        RepeatType.MONTHLY to "每月",
-                        RepeatType.CUSTOM to "自定义",
-                    ).forEach { (value, label) ->
-                        ChipPill(label, repeat == value, { repeat = value }, Modifier.testTag("repeat_${value.name}"))
-                    }
-                }
-                if (repeat == RepeatType.CUSTOM) {
-                    Spacer(Modifier.height(8.dp))
-                    CustomRepeatPanel(
-                        intervalText = customIntervalText,
-                        onIntervalChange = { customIntervalText = it },
-                        unit = customUnit,
-                        onUnitChange = { unit ->
-                            customUnit = unit
-                            if (unit != "week") customDays = emptySet()
-                        },
-                        days = customDays,
-                        onToggleDay = { day ->
-                            customDays = if (day in customDays) customDays - day else customDays + day
-                        },
-                        endDate = customEndDate,
-                        onPickEndDate = {
-                            val base = customEndDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                                ?: LocalDate.now()
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    customEndDate = LocalDate.of(year, month + 1, day).toString()
+                    StaggeredBlock(index = 1, reduced = motion.reduced) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DateTimeChip(
+                                text = date ?: "选择日期",
+                                onClick = {
+                                    val base = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, day ->
+                                            date = LocalDate.of(year, month + 1, day).toString()
+                                        },
+                                        base.year,
+                                        base.monthValue - 1,
+                                        base.dayOfMonth,
+                                    ).show()
                                 },
-                                base.year,
-                                base.monthValue - 1,
-                                base.dayOfMonth,
-                            ).show()
-                        },
-                        onClearEndDate = { customEndDate = null },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-
-                Text("优先级", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(Priority.HIGH to "高", Priority.MEDIUM to "中", Priority.LOW to "低").forEach { (value, label) ->
-                        ChipPill(label, priority == value, { priority = value })
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            DateTimeChip(
+                                text = time ?: "设置时间",
+                                onClick = { showTimeDialog = true },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            DateTimeChip(text = "清除时间", onClick = { time = null })
+                            Spacer(Modifier.width(8.dp))
+                            DateTimeChip(text = "清除日期", onClick = { date = null })
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        // G1：提醒预览，明确回显「哪天几点」会响铃
+                        Text(
+                            text = TimeInputModel.preview(date, time, offset),
+                            fontSize = 11.sp,
+                            color = if (time == null || date == null) MaterialTheme.colorScheme.onSurfaceVariant else Teal,
+                            modifier = Modifier.testTag("new_todo_time_preview"),
+                        )
+                        Spacer(Modifier.height(12.dp))
                     }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "高 = 最优先（先做）· 中 = 默认 · 低 = 有空再做",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
 
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("备注") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                )
-                Spacer(Modifier.height(10.dp))
+                    StaggeredBlock(index = 2, reduced = motion.reduced) {
+                        Text("提醒方式", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChipPill("任务发生时", offset == 0, { offset = 0 }, Modifier.testTag("offset_chip_0"))
+                            // H3：只展示用户自己添加的常用提前量，不再预设 5/15/30/60
+                            customOffsets.forEach { minutes ->
+                                ChipPill(
+                                    text = "提前 $minutes 分钟",
+                                    selected = offset == minutes,
+                                    onClick = { offset = minutes },
+                                    modifier = Modifier.testTag("offset_chip_$minutes"),
+                                )
+                            }
+                            // 编辑一条历史待办时，它自己的提前量可能不在常用列表里，单独补一个
+                            if (offset > 0 && offset !in customOffsets) {
+                                ChipPill("提前 $offset 分钟", true, { })
+                            }
+                            ChipPill("+ 添加", false, { showOffsetDialog = true }, Modifier.testTag("offset_add"))
+                        }
+                        if (customOffsets.isEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "还没有常用提前量。需要提前提醒时点「+ 添加」输入分钟数，之后会一直留在这里。",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
 
-                Button(
-                    onClick = {
-                        if (title.isNotBlank()) onCreate(buildItem())
-                    },
-                    enabled = title.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("new_todo_confirm"),
-                ) {
-                    Text(if (editing) "保存" else "完成", fontSize = 14.sp)
+                    StaggeredBlock(index = 3, reduced = motion.reduced) {
+                        Text(
+                            text = buildString {
+                                append("重复 · ")
+                                append(ReminderPlanner.describeRepeat(repeat, if (repeat == RepeatType.CUSTOM) customRule() else initialRule))
+                            },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                RepeatType.NONE to "不重复",
+                                RepeatType.DAILY to "每天",
+                                RepeatType.WEEKLY to "每周",
+                                RepeatType.MONTHLY to "每月",
+                                RepeatType.CUSTOM to "自定义",
+                            ).forEach { (value, label) ->
+                                ChipPill(label, repeat == value, { repeat = value }, Modifier.testTag("repeat_${value.name}"))
+                            }
+                        }
+                        if (repeat == RepeatType.CUSTOM) {
+                            Spacer(Modifier.height(8.dp))
+                            CustomRepeatPanel(
+                                intervalText = customIntervalText,
+                                onIntervalChange = { customIntervalText = it },
+                                unit = customUnit,
+                                onUnitChange = { unit ->
+                                    customUnit = unit
+                                    if (unit != "week") customDays = emptySet()
+                                },
+                                days = customDays,
+                                onToggleDay = { day ->
+                                    customDays = if (day in customDays) customDays - day else customDays + day
+                                },
+                                endDate = customEndDate,
+                                onPickEndDate = {
+                                    val base = customEndDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                                        ?: LocalDate.now()
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, day ->
+                                            customEndDate = LocalDate.of(year, month + 1, day).toString()
+                                        },
+                                        base.year,
+                                        base.monthValue - 1,
+                                        base.dayOfMonth,
+                                    ).show()
+                                },
+                                onClearEndDate = { customEndDate = null },
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+
+                        Text("优先级", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(Priority.HIGH to "高", Priority.MEDIUM to "中", Priority.LOW to "低").forEach { (value, label) ->
+                                ChipPill(label, priority == value, { priority = value })
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "高 = 最优先（先做）· 中 = 默认 · 低 = 有空再做",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it },
+                            label = { Text("备注") },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    StaggeredBlock(index = 4, reduced = motion.reduced) {
+                        Button(
+                            onClick = {
+                                if (title.isNotBlank()) closeThen { onCreate(buildItem()) }
+                            },
+                            enabled = title.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("new_todo_confirm"),
+                        ) {
+                            Text(if (editing) "保存" else "完成", fontSize = 14.sp)
+                        }
+                    }
                 }
             }
         }
@@ -340,6 +421,40 @@ fun NewTodoDialog(
             onPick = { offset = it },
             onDismiss = { showOffsetDialog = false },
         )
+    }
+}
+
+/** V2.6：面板内内容错峰——延迟 index×60ms 后 translateY 12px→0 + opacity 0→1（opacity clamp 0..1）。 */
+@Composable
+private fun StaggeredBlock(
+    index: Int,
+    reduced: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val alpha = remember { Animatable(0f) }
+    val slide = remember { Animatable(0f) }
+    LaunchedEffect(index, reduced) {
+        if (reduced) {
+            alpha.snapTo(1f)
+            slide.snapTo(1f)
+        } else {
+            delay(SnappyTokens.staggerDelayMs(index))
+            coroutineScope {
+                launch { alpha.animateTo(1f, SnappyTokens.staggerSpring) }
+                launch { slide.animateTo(1f, SnappyTokens.staggerSpring) }
+            }
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = SnappyTokens.clamp01(alpha.value)
+                translationY = (1f - slide.value) * SnappyTokens.STAGGER_OFFSET_DP.dp.toPx()
+            }
+            .testTag("new_todo_block_$index"),
+    ) {
+        content()
     }
 }
 

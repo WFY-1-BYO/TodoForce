@@ -45,10 +45,11 @@ class MotionSpecTest {
     }
 
     @Test
-    fun reducePolicyIsOrOfAllFourConditions() {
+    fun reducePolicyIgnoresPowerSaveAndKeepsOtherTriggers() {
         assertFalse(MotionPolicy.shouldReduce(appReduced = false, powerSave = false, lowRam = false, animatorScale = 1f))
         assertTrue(MotionPolicy.shouldReduce(appReduced = true, powerSave = false, lowRam = false, animatorScale = 1f))
-        assertTrue(MotionPolicy.shouldReduce(appReduced = false, powerSave = true, lowRam = false, animatorScale = 1f))
+        // V2.6：省电 / 超级省电模式保留完整动效，不再触发降级
+        assertFalse(MotionPolicy.shouldReduce(appReduced = false, powerSave = true, lowRam = false, animatorScale = 1f))
         assertTrue(MotionPolicy.shouldReduce(appReduced = false, powerSave = false, lowRam = true, animatorScale = 1f))
         assertTrue(MotionPolicy.shouldReduce(appReduced = false, powerSave = false, lowRam = false, animatorScale = 0f))
     }

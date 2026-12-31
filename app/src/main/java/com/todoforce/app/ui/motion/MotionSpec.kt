@@ -68,10 +68,13 @@ data class MotionConfig(
     }
 }
 
-/** V2.5 B6：动效降级原因（枚举顺序即展示顺序）。 */
+/**
+ * 动效降级原因（枚举顺序即展示顺序）。
+ * V2.6：省电 / 超级省电模式不再降级动效——优美动效是 App 体验的一部分；
+ * 仅「应用内减少动效开关」「低内存设备」「系统动画缩放为 0」三档保留。
+ */
 enum class MotionReason(val label: String) {
     APP_TOGGLE("应用内「减少动效」开关"),
-    POWER_SAVE("省电模式"),
     LOW_RAM("低内存设备"),
     ANIMATOR_SCALE_ZERO("系统动画缩放为 0"),
 }
@@ -81,7 +84,7 @@ data class MotionDecision(
     val reduced: Boolean = false,
     val reasons: Set<MotionReason> = emptySet(),
 ) {
-    /** 设置页一行摘要："标准" 或 "降级（原因：省电模式）"。 */
+    /** 设置页一行摘要："标准" 或 "降级（原因：…）"。 */
     fun summary(): String {
         if (!reduced) return "标准"
         val ordered = MotionReason.entries.filter { it in reasons }
@@ -89,7 +92,10 @@ data class MotionDecision(
     }
 }
 
-/** 降级判定：应用内开关 / 省电模式 / 低内存设备 / 系统动画缩放为 0，四者取或。 */
+/**
+ * 降级判定：应用内开关 / 低内存设备 / 系统动画缩放为 0（取或）。
+ * 省电 / 超级省电模式保留完整动效，因此 powerSave 参数仅为兼容旧调用保留、不参与判定。
+ */
 object MotionPolicy {
     fun shouldReduce(
         appReduced: Boolean,
@@ -98,27 +104,24 @@ object MotionPolicy {
         animatorScale: Float,
     ): Boolean = decide(appReduced, powerSave, lowRam, animatorScale).reduced
 
-    /** V2.5 B6：返回降级决策与原因集合。 */
+    /** 返回降级决策与原因集合；powerSave 不再触发降级（V2.6 需求变更）。 */
     fun decide(
         appReduced: Boolean,
         powerSave: Boolean,
         lowRam: Boolean,
         animatorScale: Float,
     ): MotionDecision {
+        // powerSave 故意不参与：省电/超级省电模式下仍保持完整、优美的动效
         val reasons = buildSet {
             if (appReduced) add(MotionReason.APP_TOGGLE)
-            if (powerSave) add(MotionReason.POWER_SAVE)
             if (lowRam) add(MotionReason.LOW_RAM)
             if (animatorScale == 0f) add(MotionReason.ANIMATOR_SCALE_ZERO)
         }
         return MotionDecision(reduced = reasons.isNotEmpty(), reasons = reasons)
     }
 
-    /** V2.5 B6：读取当前系统侧降级原因（不含应用内开关）。 */
+    /** 读取当前系统侧降级原因（不含应用内开关）；不再读取省电模式。 */
     fun systemDecision(context: Context): MotionDecision {
-        val powerSave = runCatching {
-            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
-        }.getOrDefault(false)
         val lowRam = runCatching {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
         }.getOrDefault(false)
@@ -129,7 +132,7 @@ object MotionPolicy {
                 1f,
             )
         }.getOrDefault(1f)
-        return decide(false, powerSave, lowRam, scale)
+        return decide(false, false, lowRam, scale)
     }
 
     fun systemReduce(context: Context): Boolean = systemDecision(context).reduced
@@ -161,7 +164,8 @@ object MotionThresholds {
 val LocalMotionSpec = staticCompositionLocalOf { MotionConfig() }
 
 /**
- * V2.5 B6：监听省电模式与系统动画缩放变化，合并应用内「减少动效」开关，返回完整决策（含原因）。
+ * 监听系统动画缩放变化，合并应用内「减少动效」开关，返回完整决策（含原因）。
+ * V2.6：省电/超级省电模式不参与降级，故不再监听 ACTION_POWER_SAVE_MODE_CHANGED。
  */
 @Composable
 fun rememberMotionDecision(appReduced: Boolean): MotionDecision {
@@ -175,6 +179,7 @@ fun rememberMotionDecision(appReduced: Boolean): MotionDecision {
             }
         }
         val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        // 保留监听仅为在省电状态变化时重算（结果仍不因省电降级）；不影响动效
         runCatching { context.registerReceiver(receiver, filter) }
 
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -204,8 +209,8 @@ fun rememberMotionDecision(appReduced: Boolean): MotionDecision {
 }
 
 /**
- * 监听省电模式与系统动画缩放变化，合并应用内「减少动效」开关。
- * 任意条件命中时，三段转场统一走降级规格。
+ * 监听系统动画缩放变化，合并应用内「减少动效」开关。
+ * 任意条件命中时，三段转场统一走降级规格；省电 / 超级省电模式不触发降级。
  */
 @Composable
 fun rememberMotionConfig(appReduced: Boolean): MotionConfig {
